@@ -7,3 +7,5 @@ __pycache__/
 .wa-review-run
 *.prev-*
 review/logs/
+web/node_modules/
+web/dist/
