@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strands Decider Endpoint</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #16181d; --muted: #5d6470; --line: #e2e5ea;
+    --accent: #2f6fed; --accent-soft: #e6eefe; --good: #1f8a4c; --warn: #b26a00; --bad: #c23b3b;
+    --before: #8a93a3; --after: #2f6fed;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111317; --panel: #1a1d23; --ink: #e9ebef; --muted: #9aa2ae; --line: #2b3039;
+      --accent: #6b9bff; --accent-soft: #1e2a44; --before: #6b7383; --after: #6b9bff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 20px 16px 8px; max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  nav { max-width: 980px; margin: 12px auto 0; padding: 0 16px; display: flex; gap: 8px; }
+  nav button { border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+               padding: 8px 14px; border-radius: 8px; cursor: pointer; font: inherit; }
+  nav button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .panel h2 { margin: 0 0 10px; font-size: 16px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 4px; }
+  input, textarea, select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px;
+                            background: var(--bg); color: var(--ink); font: inherit; }
+  textarea { min-height: 84px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  .btn { border: 0; background: var(--accent); color: #fff; padding: 9px 16px; border-radius: 8px;
+         cursor: pointer; font: inherit; font-weight: 600; }
+  .btn.secondary { background: var(--accent-soft); color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px;
+          padding: 4px 10px; font-size: 13px; cursor: pointer; }
+  .answer { display: grid; grid-template-columns: 140px 1fr 90px; gap: 10px; align-items: center; margin: 8px 0; }
+  .answer .name { font-weight: 600; }
+  .bar { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--accent); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .stat { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .stat .v { font-size: 22px; font-weight: 700; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .err { color: var(--bad); white-space: pre-wrap; font-size: 13px; }
+  .compare { display: grid; grid-template-columns: 170px 1fr; gap: 6px 12px; align-items: center; }
+  .pair { display: grid; gap: 4px; }
+  .pair .line { display: grid; grid-template-columns: 54px 1fr 110px; gap: 8px; align-items: center; font-size: 13px; }
+  .pair .bar > span.before { background: var(--before); }
+  .pair .bar > span.after { background: var(--after); }
+  .delta { font-weight: 700; }
+  .delta.good { color: var(--good); } .delta.bad { color: var(--bad); }
+  .hidden { display: none; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Strands Decider: a free shared decision model on Lambda MicroVMs</h1>
+  <p>Built for AWS User Group Madurai. Improved with the Agent Toolkit Well-Architected Review skill.</p>
+</header>
+<nav role="tablist">
+  <button role="tab" aria-selected="true" data-tab="try">Try it</button>
+  <button role="tab" aria-selected="false" data-tab="results">Before / After</button>
+</nav>
+<main>
+  <!-- ------------------------------------------------------------- Try it -->
+  <section id="tab-try">
+    <div class="panel">
+      <h2>Endpoint</h2>
+      <div class="row">
+        <div><label for="url">Function URL</label><input id="url" placeholder="https://xxxx.lambda-url.ap-south-1.on.aws"></div>
+        <div><label for="key">API key</label><input id="key" type="password" placeholder="kept in this browser only"></div>
+      </div>
+      <p class="muted">The key stays in this browser's local storage and is sent only to the URL above.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Ask</h2>
+      <label for="state">State (the text to judge)</label>
+      <textarea id="state">Help! My payouts have been failing for 3 days!</textarea>
+      <div class="chips" id="examples"></div>
+      <p class="muted">Questions: is it urgent (yes/no), which team (choice), how frustrated (score).</p>
+      <div class="actions">
+        <button class="btn" id="ask">Ask</button>
+        <span class="muted" id="askmeta"></span>
+      </div>
+      <div id="answers"></div>
+      <div class="err" id="askerr"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Burst test</h2>
+      <p class="muted">Fires concurrent requests from this browser, like a community workshop hitting the endpoint at once.</p>
+      <div class="row">
+        <div><label for="clients">Concurrent clients</label><input id="clients" type="number" min="1" max="20" value="6"></div>
+        <div><label for="reqs">Requests per client</label><input id="reqs" type="number" min="1" max="20" value="3"></div>
+      </div>
+      <div class="actions"><button class="btn secondary" id="burst">Run burst</button><span class="muted" id="burstmeta"></span></div>
+      <div class="stats" id="burststats"></div>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------- Before / After -->
+  <section id="tab-results" class="hidden">
+    <div class="panel">
+      <h2>What the review found, and what changed</h2>
+      <div id="story" class="muted">Loading results.json …</div>
+    </div>
+    <div class="panel">
+      <h2>Measured with <code>mvm.py loadtest</code>, identical settings</h2>
+      <div id="compare"></div>
+      <p class="muted" id="method"></p>
+    </div>
+    <div class="panel">
+      <h2>Well-Architected findings</h2>
+      <div id="findings"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+
+// ---------------------------------------------------------------- tabs
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-selected", x === b));
+  $("tab-try").classList.toggle("hidden", b.dataset.tab !== "try");
+  $("tab-results").classList.toggle("hidden", b.dataset.tab !== "results");
+  if (b.dataset.tab === "results") loadResults();
+}));
+
+// ---------------------------------------------------------------- Try it
+$("url").value = store.get("decider.url");
+$("key").value = store.get("decider.key");
+$("url").addEventListener("change", () => store.set("decider.url", $("url").value.trim()));
+$("key").addEventListener("change", () => store.set("decider.key", $("key").value.trim()));
+
+const EXAMPLES = [
+  "Help! My payouts have been failing for 3 days!",
+  "Hi, could you send me a quote for 50 seats on the annual plan?",
+  "The shoes I bought at your Madurai store fell apart after one week. Third time this happens. I'm done.",
+  "Just wanted to say thanks, the refund arrived this morning.",
+];
+EXAMPLES.forEach((t) => {
+  const c = document.createElement("button");
+  c.className = "chip"; c.textContent = t.length > 42 ? t.slice(0, 40) + "…" : t;
+  c.addEventListener("click", () => { $("state").value = t; });
+  $("examples").appendChild(c);
+});
+
+const QUESTIONS = {
+  is_urgent: { type: "noul", instructions: "Does this convey urgency?" },
+  team: { type: "choice", instructions: "Which team should handle this?",
+          criteria: { billing: null, sales: null, retail: null } },
+  frustration: { type: "score", instructions: "How frustrated is the writer?",
+                 criteria: ["calm", "frustrated", "depressed"] },
+};
+
+async function ask(state) {
+  const url = $("url").value.trim().replace(/\/+$/, "");
+  const key = $("key").value.trim();
+  if (!url || !key) throw new Error("Enter the Function URL and an API key first.");
+  const started = performance.now();
+  const res = await fetch(url + "/v1/systemone", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key },
+    body: JSON.stringify({ state, questions: QUESTIONS }),
+  });
+  const ms = performance.now() - started;
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(`HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`); e.status = res.status; e.ms = ms; throw e; }
+  return { body, ms };
+}
+
+function renderAnswers(a) {
+  const rows = [];
+  const u = a.is_urgent;
+  if (u) rows.push(["Urgent?", u.noul, `${Math.round(u.noul * 100)}% yes`]);
+  const t = a.team;
+  if (t) rows.push(["Team", t.confidence, `${t.choice} (${Math.round(t.confidence * 100)}%)`]);
+  const f = a.frustration;
+  if (f) {
+    // score is the expected level index (0 = first level); show the nearest level by name.
+    const levels = QUESTIONS.frustration.criteria, top = levels.length - 1;
+    const nearest = levels[Math.max(0, Math.min(top, Math.round(f.score)))];
+    rows.push(["Frustration", f.score / top, `${nearest} (${f.score.toFixed(2)})`]);
+  }
+  $("answers").innerHTML = rows.map(([n, v, txt]) =>
+    `<div class="answer"><span class="name">${n}</span><div class="bar"><span style="width:${Math.max(2, Math.min(100, v * 100))}%"></span></div><span>${txt}</span></div>`
+  ).join("");
+}
+
+$("ask").addEventListener("click", async () => {
+  $("ask").disabled = true; $("askerr").textContent = ""; $("askmeta").textContent = "asking…";
+  try {
+    store.set("decider.url", $("url").value.trim()); store.set("decider.key", $("key").value.trim());
+    const { body, ms } = await ask($("state").value);
+    renderAnswers(body.answers || {});
+    $("askmeta").textContent = `round trip ${Math.round(ms)} ms` + (body.latency_ms ? `, model ${Math.round(body.latency_ms)} ms` : "");
+  } catch (e) { $("askerr").textContent = e.message; $("askmeta").textContent = ""; }
+  finally { $("ask").disabled = false; }
+});
+
+const pct = (sorted, p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : 0;
+
+$("burst").addEventListener("click", async () => {
+  const clients = Math.max(1, Math.min(20, +$("clients").value || 1));
+  const reqs = Math.max(1, Math.min(20, +$("reqs").value || 1));
+  $("burst").disabled = true; $("burststats").innerHTML = "";
+  const times = [], codes = {};
+  let done = 0; const total = clients * reqs; const started = performance.now();
+  const tick = () => { $("burstmeta").textContent = `${done}/${total} done`; };
+  tick();
+  await Promise.all(Array.from({ length: clients }, async () => {
+    for (let i = 0; i < reqs; i++) {
+      const state = EXAMPLES[(done + i) % EXAMPLES.length];
+      try { const { ms } = await ask(state); times.push(ms); codes[200] = (codes[200] || 0) + 1; }
+      catch (e) { const c = e.status || "network"; codes[c] = (codes[c] || 0) + 1; }
+      done++; tick();
+    }
+  }));
+  const wall = (performance.now() - started) / 1000;
+  const s = times.slice().sort((a, b) => a - b);
+  const stat = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  $("burststats").innerHTML =
+    stat(`${s.length}/${total}`, "answered") +
+    stat(s.length ? `${Math.round(pct(s, 0.5))} ms` : "–", "p50 round trip") +
+    stat(s.length ? `${Math.round(pct(s, 0.9))} ms` : "–", "p90 round trip") +
+    stat(`${wall.toFixed(1)} s`, "wall time") +
+    stat(Object.entries(codes).map(([k, v]) => `${k}:${v}`).join(" "), "status counts");
+  $("burstmeta").textContent = "";
+  $("burst").disabled = false;
+});
+
+// ---------------------------------------------------------------- Before / After
+let loaded = false;
+async function loadResults() {
+  if (loaded) return;
+  let r;
+  try { r = await (await fetch("results.json", { cache: "no-store" })).json(); }
+  catch { $("story").textContent = "No results.json yet. Run the loadtests, then fill demo/results.json."; return; }
+  loaded = true;
+  $("story").innerHTML = r.story || "";
+  const metrics = r.metrics || [];
+  const fmt = (m, v) => v == null ? "not measured" : (m.prefix || "") + (+v).toLocaleString(undefined, { maximumFractionDigits: m.digits ?? 0 }) + (m.unit || "");
+  $("compare").innerHTML = `<div class="compare">` + metrics.map((m) => {
+    const b = m.before, a = m.after, max = Math.max(b || 0, a || 0) || 1;
+    let delta = "";
+    if (b != null && a != null && b !== 0) {
+      const d = (a - b) / b * 100, better = m.lower_is_better === false ? d > 0 : d < 0;
+      delta = `<span class="delta ${better ? "good" : "bad"}">${d > 0 ? "+" : ""}${d.toFixed(0)}%</span>`;
+    }
+    return `<div><strong>${m.label}</strong><br>${delta}</div>
+      <div class="pair">
+        <div class="line"><span>${r.before_label || "before"}</span><div class="bar"><span class="before" style="width:${(b || 0) / max * 100}%"></span></div><span>${fmt(m, b)}</span></div>
+        <div class="line"><span>${r.after_label || "after"}</span><div class="bar"><span class="after" style="width:${(a || 0) / max * 100}%"></span></div><span>${fmt(m, a)}</span></div>
+      </div>`;
+  }).join("") + `</div>`;
+  $("method").textContent = r.method || "";
+  const f = r.findings || {};
+  const rows = ["Critical", "High", "Medium", "Low"].map((k) =>
+    `<tr><td>${k}</td><td>${f.before?.[k] ?? "–"}</td><td>${f.after?.[k] ?? "not re-run yet"}</td></tr>`).join("");
+  $("findings").innerHTML = `<table><tr><th>Severity</th><th>Review 1 (review/before.md)</th><th>Review 2 (review/after.md)</th></tr>${rows}</table>`;
+}
+</script>
+</body>
+</html>
