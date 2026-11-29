@@ -29,3 +29,14 @@ URL: https://<router-url-id>.lambda-url.ap-south-1.on.aws/
 === fp32 baseline run 3 2026-11-29T20:13:17Z image v3.0 precision fp32
 warm-up request: 3029 ms via microvm-b67b3f2b-7097-3054-8ad1-482dc9460a1b
 6 clients x 6 requests, each 3 questions
+  36/36 answered in 105.9 s, status counts {200: 36}
+  round trip p50 7678 ms, p90 9419 ms, max 77866 ms
+  microvm-b67b3f2b-7097-3054-8ad1-482dc9460a1b: 20 requests, first one sent at +0.2 s
+  microvm-ed983c24-96a4-3f91-90d2-e5abe0cd56a3: 16 requests, first one sent at +0.2 s
+  microvm-b67b3f2b-7097-3054-8ad1-482dc9460a1b: precision fp32 torso torch.float32 rss 8.75 GB, cpu Neoverse V1 (Graviton3), threads 8
+  microvm-ed983c24-96a4-3f91-90d2-e5abe0cd56a3: precision fp32 torso torch.float32 rss 8.49 GB, cpu Neoverse V2 (Graviton4), threads 8
+  estimated cost $0.023197 (MicroVM baseline 0.014843, above-baseline vCPU 0.003565, above-baseline memory 0.003589, router 0.001200)
+  estimated cost per 1k decisions: $0.6444  (36 decisions, 105.9 s wall)
+URL: https://<router-url-id>.lambda-url.ap-south-1.on.aws/
+  microvm-b67b3f2b-7097-3054-8ad1-482dc9460a1b  base  RUNNING    in flight 0  age 5m23s  last request 0m05s ago
+  microvm-ed983c24-96a4-3f91-90d2-e5abe0cd56a3  burst RUNNING    in flight 0  age 5m07s  last request 1m08s ago
