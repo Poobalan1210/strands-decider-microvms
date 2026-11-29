@@ -1,0 +1,211 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  One HTTPS URL in front of a pool of Strands Decider MicroVMs: a router Lambda behind a
+  function URL (API-key auth), a DynamoDB table for pool state and key hashes, and a
+  5-minute schedule that keeps the pool healthy. Deployed by `scripts/mvm.py router`.
+
+Parameters:
+  ImageArn:
+    Type: String
+    Description: MicroVM image built by `scripts/mvm.py deploy`.
+  ExecutionRoleArn:
+    Type: String
+    Description: Runtime role passed to each MicroVM.
+  IngressConnectorArn:
+    Type: String
+  MicrovmLogGroup:
+    Type: String
+  CodeBucket:
+    Type: String
+  CodeKey:
+    Type: String
+  MaxVms:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    Description: Pool ceiling. Each MicroVM reserves 4 GB of the account's MicroVM memory quota.
+  MinVms:
+    Type: Number
+    Default: 1
+    MinValue: 0
+    Description: MicroVMs kept alive (mostly suspended) so a request never waits for a launch.
+  ScaleAt:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    Description: Launch another MicroVM when every one already has this many requests in flight.
+  MaxQueue:
+    Type: Number
+    Default: 8
+    MinValue: 1
+    Description: Answer 429 when the least busy MicroVM has this many requests and the pool is full.
+  IdleSeconds:
+    Type: Number
+    Default: 600
+    MinValue: 60
+    Description: A burst MicroVM with no requests for this long suspends (compute billing stops).
+  BaseIdleSeconds:
+    Type: Number
+    Default: 600
+    MinValue: 60
+    MaxValue: 28800
+    Description: >-
+      The same for base MicroVMs. Raise it (up to 28800) during event hours so the first
+      request after a quiet spell does not wait on a resume.
+  BurstSuspendedSeconds:
+    Type: Number
+    Default: 1800
+    MinValue: 0
+    Description: Burst MicroVMs terminate after this long suspended.
+  RouterConcurrency:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Reserved concurrency, which caps simultaneous requests through the router.
+
+Resources:
+  PoolTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+
+  RouterLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/strands-decider-router
+      RetentionInDays: 7
+
+  RouterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: strands-decider-router
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt RouterLogGroup.Arn
+              - Sid: PoolState
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
+                Resource: !GetAtt PoolTable.Arn
+              - Sid: MicroVMs
+                Effect: Allow
+                Action:
+                  - lambda:RunMicrovm
+                  - lambda:GetMicrovm
+                  - lambda:TerminateMicrovm
+                  - lambda:CreateMicrovmAuthToken
+                Resource: [!Ref ImageArn, !Sub "${ImageArn}:*"]
+              # RunMicrovm also checks this for the ingress connector and the default egress one.
+              - Sid: NetworkConnectors
+                Effect: Allow
+                Action: lambda:PassNetworkConnector
+                Resource:
+                  - !Ref IngressConnectorArn
+                  - !Sub "arn:aws:lambda:${AWS::Region}:aws:network-connector:aws-network-connector:INTERNET_EGRESS"
+              - Sid: PassMicrovmRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Ref ExecutionRoleArn
+                Condition:
+                  StringEquals: {iam:PassedToService: lambda.amazonaws.com}
+
+  RouterFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: RouterLogGroup
+    Properties:
+      FunctionName: strands-decider-router
+      Description: Routes Strands Decider requests to a pool of Lambda MicroVMs.
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: router.handler
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+      MemorySize: 256
+      Timeout: 180
+      ReservedConcurrentExecutions: !Ref RouterConcurrency
+      Role: !GetAtt RouterRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref RouterLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref PoolTable
+          IMAGE_ARN: !Ref ImageArn
+          EXEC_ROLE_ARN: !Ref ExecutionRoleArn
+          INGRESS_CONNECTOR_ARN: !Ref IngressConnectorArn
+          MICROVM_LOG_GROUP: !Ref MicrovmLogGroup
+          MAX_VMS: !Ref MaxVms
+          MIN_VMS: !Ref MinVms
+          SCALE_AT: !Ref ScaleAt
+          MAX_QUEUE: !Ref MaxQueue
+          IDLE_SECONDS: !Ref IdleSeconds
+          BASE_IDLE_SECONDS: !Ref BaseIdleSeconds
+          BURST_SUSPENDED_SECONDS: !Ref BurstSuspendedSeconds
+
+  RouterUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt RouterFunction.Arn
+      AuthType: NONE  # the router checks API keys itself
+      Cors:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST]
+        AllowHeaders: [content-type, x-api-key, authorization]
+        MaxAge: 3600
+
+  # Function URLs need both statements; InvokedViaFunctionUrl keeps direct Invoke closed.
+  PublicUrlInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref RouterFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  PublicUrlInvokeFunction:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref RouterFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  MaintainSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Keep the Strands Decider MicroVM pool healthy.
+      ScheduleExpression: rate(5 minutes)
+      Targets:
+        - Id: maintain
+          Arn: !GetAtt RouterFunction.Arn
+          Input: '{"maintain": true}'
+
+  MaintainPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref RouterFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt MaintainSchedule.Arn
+
+Outputs:
+  Url:
+    Value: !GetAtt RouterUrl.FunctionUrl
+  TableName:
+    Value: !Ref PoolTable

@@ -1,0 +1,310 @@
+"""Strands Decider on AWS Lambda MicroVMs.
+
+One process, two listeners:
+
+* ``:8080`` (``DECIDER_API_PORT``) serves the upstream strands-decider API, ``GET /health``
+  and ``POST /v1/systemone``, plus ``GET /info``. Lambda routes endpoint traffic here by
+  default, and the auth tokens handed to users are scoped to this port only.
+* ``:9001`` (``DECIDER_HOOK_PORT``) answers the MicroVM lifecycle hooks under
+  ``/aws/lambda-microvms/runtime/v1/``. No user token grants this port.
+
+The model loads in a background thread while both listeners are already up. The ``/ready``
+hook answers 503 until the weights are loaded and a warm-up request has run, so the image
+snapshot captures a process with the model already in memory. Every MicroVM launched from
+the image resumes warm instead of loading ~8 GB of weights.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import gc
+import logging
+import os
+import platform
+import signal
+import threading
+import time
+from typing import Any
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+log = logging.getLogger("decider")
+
+CHECKPOINT = os.environ.get("DECIDER_CHECKPOINT", "/opt/decider/checkpoint")
+MODEL_NAME = os.environ.get("DECIDER_MODEL_NAME", "strands-decider-2B-qwen3.5-v1-2610")
+DEVICE = os.environ.get("DECIDER_DEVICE", "cpu")
+HOST = os.environ.get("DECIDER_HOST", "0.0.0.0")
+API_PORT = int(os.environ.get("DECIDER_API_PORT", "8080"))
+HOOK_PORT = int(os.environ.get("DECIDER_HOOK_PORT", "9001"))
+# 0 means one torch thread per CPU the process can use.
+TORCH_THREADS = int(os.environ.get("DECIDER_TORCH_THREADS", "0"))
+
+HOOKS = "/aws/lambda-microvms/runtime/v1"
+
+# Exercises all three question types and the shared-prefix path (several questions, one state).
+WARMUP_REQUEST: dict[str, Any] = {
+    "state": "Help! My payouts have been failing for 3 days!",
+    "questions": {
+        "is_urgent": {"type": "noul", "instructions": "Does this convey urgency?"},
+        "team": {
+            "type": "choice",
+            "instructions": "Which team should handle this?",
+            "criteria": {"billing": None, "sales": None, "retail": None},
+        },
+        "frustration": {
+            "type": "score",
+            "instructions": "How frustrated is the writer?",
+            "criteria": ["calm", "frustrated", "depressed"],
+        },
+    },
+}
+
+# Arm "CPU part" ids from /proc/cpuinfo, for /info.
+ARM_PARTS = {
+    "0xd0c": "Neoverse N1 (Graviton2)",
+    "0xd40": "Neoverse V1 (Graviton3)",
+    "0xd4f": "Neoverse V2 (Graviton4)",
+}
+
+
+def usable_cpus() -> int:
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
+def apply_torch_threads() -> int:
+    import torch
+
+    wanted = TORCH_THREADS or usable_cpus()
+    if torch.get_num_threads() != wanted:
+        torch.set_num_threads(wanted)
+    return torch.get_num_threads()
+
+
+class Decider:
+    """Loads the model once, in the background, and serialises every evaluation."""
+
+    def __init__(self) -> None:
+        self.status = "loading"  # loading -> ready | failed
+        self.error: str | None = None
+        self.app: Any = None  # the upstream FastAPI app, set once the model is warm
+        self.engine: Any = None
+        self.load_seconds: float | None = None
+        self.last_warmup_ms: float | None = None
+        self.microvm_id: str | None = None
+        self.run_payload: str | None = None
+        self.validation = "not-started"  # not-started -> running -> passed | failed
+        self._engine_lock = threading.Lock()
+        self._hook_lock = threading.Lock()
+
+    def start(self) -> None:
+        threading.Thread(target=self._load, name="decider-load", daemon=True).start()
+
+    def _load(self) -> None:
+        started = time.perf_counter()
+        try:
+            threads = apply_torch_threads()
+            log.info("loading %s from %s on %s with %d threads", MODEL_NAME, CHECKPOINT, DEVICE, threads)
+            from strands_decider.server import create_app, get_engine
+
+            app = create_app(CHECKPOINT, device=DEVICE, model_name=MODEL_NAME)
+            engine = get_engine()
+            # The upstream engine keeps per-request state on itself, and its behaviour under
+            # concurrent requests is not verified (docs/inference.md). FastAPI runs the sync
+            # route in a thread pool, so serialise every evaluation through one lock.
+            unlocked = engine.evaluate
+
+            def evaluate(request: Any) -> Any:
+                with self._engine_lock:
+                    return unlocked(request)
+
+            engine.evaluate = evaluate
+            self.engine = engine
+            self.warm_up()
+            gc.collect()
+            self.load_seconds = round(time.perf_counter() - started, 1)
+            self.app = app
+            self.status = "ready"
+            log.info("ready in %.1f s (warm-up %.0f ms)", self.load_seconds, self.last_warmup_ms)
+        except Exception as exc:  # reported through /ready so the image build fails fast
+            log.exception("model load failed")
+            self.error = f"{type(exc).__name__}: {exc}"
+            self.status = "failed"
+
+    def warm_up(self) -> dict[str, Any]:
+        from strands_decider.schema import SystemOneRequest
+
+        started = time.perf_counter()
+        response = self.engine.evaluate(SystemOneRequest.model_validate(WARMUP_REQUEST))
+        self.last_warmup_ms = round((time.perf_counter() - started) * 1000, 1)
+        return response.model_dump()
+
+    def warm_up_in_background(self, reason: str) -> None:
+        def run() -> None:
+            try:
+                self.warm_up()
+                log.info("%s warm-up took %.0f ms", reason, self.last_warmup_ms)
+            except Exception:
+                log.exception("%s warm-up failed", reason)
+
+        threading.Thread(target=run, name=f"warm-up-{reason}", daemon=True).start()
+
+    def validate(self) -> str:
+        """Start the validation run on the first call; report its progress on later calls."""
+        with self._hook_lock:
+            if self.validation == "not-started" and self.status == "ready":
+                self.validation = "running"
+                threading.Thread(target=self._validate, name="validate", daemon=True).start()
+            return self.validation
+
+    def _validate(self) -> None:
+        try:
+            answers = self.warm_up()["answers"]
+            assert set(answers) == set(WARMUP_REQUEST["questions"]), answers
+            log.info("validation passed in %.0f ms: %s", self.last_warmup_ms, answers)
+            self.validation = "passed"
+        except Exception:
+            log.exception("validation failed")
+            self.validation = "failed"
+
+
+decider = Decider()
+
+
+def platform_info() -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "status": decider.status,
+        "error": decider.error,
+        "model": MODEL_NAME,
+        "device": DEVICE,
+        "load_seconds": decider.load_seconds,
+        "last_warmup_ms": decider.last_warmup_ms,
+        "microvm_id": decider.microvm_id,
+        "python": platform.python_version(),
+        "machine": platform.machine(),
+        "cpus": usable_cpus(),
+    }
+    torch = __import__("sys").modules.get("torch")
+    if torch is not None:
+        info["torch"] = torch.__version__
+        info["torch_threads"] = torch.get_num_threads()
+    with contextlib.suppress(OSError):
+        with open("/proc/meminfo") as fh:
+            total_kb = next(int(line.split()[1]) for line in fh if line.startswith("MemTotal:"))
+        info["mem_total_gb"] = round(total_kb / 1024 / 1024, 1)
+    with contextlib.suppress(OSError):
+        with open("/proc/cpuinfo") as fh:
+            cpuinfo = fh.read()
+        for line in cpuinfo.splitlines():
+            key, _, value = line.partition(":")
+            key, value = key.strip(), value.strip()
+            if key == "CPU part":
+                info["cpu"] = ARM_PARTS.get(value, f"arm part {value}")
+            elif key == "Features":
+                wanted = {"sve", "sve2", "bf16", "i8mm", "asimddp"}
+                info["cpu_features"] = sorted(wanted & set(value.split()))
+            elif key == "model name" and "cpu" not in info:
+                info["cpu"] = value
+    return info
+
+
+class PublicAPI:
+    """ASGI app on the public port: 503 while the model loads, then the upstream app."""
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            return
+        if scope["path"] == "/info":
+            response = JSONResponse(platform_info())
+        elif decider.app is None:
+            response = JSONResponse(
+                {"status": decider.status, "error": decider.error},
+                status_code=503,
+                headers={"retry-after": "5"},
+            )
+        else:
+            await decider.app(scope, receive, send)
+            return
+        await response(scope, receive, send)
+
+
+hooks = FastAPI(title="Lambda MicroVM lifecycle hooks", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@hooks.post(f"{HOOKS}/ready")
+def ready_hook() -> JSONResponse:
+    """Build time. 200 lets Lambda take the snapshot; 503 asks it to retry."""
+    if decider.status == "ready":
+        return JSONResponse({"status": "ready", "load_seconds": decider.load_seconds})
+    if decider.status == "failed":
+        return JSONResponse({"status": "failed", "error": decider.error}, status_code=500)
+    return JSONResponse({"status": "loading"}, status_code=503)
+
+
+@hooks.post(f"{HOOKS}/validate")
+def validate_hook() -> JSONResponse:
+    """Build time, on a MicroVM restored from the new snapshot. Runs a real request, which
+    also shows Lambda which snapshot pages to prefetch at launch."""
+    if decider.status == "failed":
+        return JSONResponse({"validation": "failed", "error": decider.error}, status_code=500)
+    state = decider.validate()
+    if state == "passed":
+        return JSONResponse({"validation": "passed", "warmup_ms": decider.last_warmup_ms})
+    if state == "failed":
+        return JSONResponse({"validation": "failed"}, status_code=500)
+    return JSONResponse({"validation": state}, status_code=503)
+
+
+@hooks.post(f"{HOOKS}/run")
+async def run_hook(request: Request) -> JSONResponse:
+    """Every launch. Traffic starts once this returns, so it stays fast."""
+    with contextlib.suppress(Exception):
+        body = await request.json()
+        decider.microvm_id = body.get("microvmId")
+        decider.run_payload = body.get("runHookPayload")
+    threads = apply_torch_threads()
+    log.info("run: microvm=%s payload=%r threads=%d", decider.microvm_id, decider.run_payload, threads)
+    if decider.status == "ready":
+        # Page the weights back in from the snapshot before the first user request needs them.
+        decider.warm_up_in_background("launch")
+    return JSONResponse({"status": decider.status})
+
+
+@hooks.post(f"{HOOKS}/resume")
+@hooks.post(f"{HOOKS}/suspend")
+@hooks.post(f"{HOOKS}/terminate")
+def lifecycle_hook(request: Request) -> JSONResponse:
+    log.info("lifecycle hook %s", request.url.path.rsplit("/", 1)[-1])
+    return JSONResponse({"status": decider.status})
+
+
+class Server(uvicorn.Server):
+    """Two servers share one event loop, so signals are handled once, in main()."""
+
+    @contextlib.contextmanager
+    def capture_signals(self):  # type: ignore[override]
+        yield
+
+    def install_signal_handlers(self) -> None:  # older uvicorn
+        pass
+
+
+async def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    servers = [
+        Server(uvicorn.Config(PublicAPI(), host=HOST, port=API_PORT, lifespan="off")),
+        Server(uvicorn.Config(hooks, host=HOST, port=HOOK_PORT, lifespan="off", access_log=False)),
+    ]
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, lambda: [setattr(s, "should_exit", True) for s in servers])
+    decider.start()
+    await asyncio.gather(*(s.serve() for s in servers))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

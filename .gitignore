@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+# Local URL + API key for testing (scripts write it; never commit it)
+.env.decider
+.DS_Store
+.wa-review-run
+*.prev-*
