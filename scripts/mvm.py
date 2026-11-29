@@ -62,6 +62,10 @@ TAGS = {"project": "strands-decider-hackathon"}
 # Graviton compute prices from the AWS price list (October 2026); us-east-1 and ap-south-1 match.
 PRICE_VCPU_SECOND = 0.0000276944
 PRICE_GB_SECOND = 0.0000036667
+# Router Lambda (arm64, 256 MB in infra/router.yaml), ap-south-1 first price tier (price list, Nov 2026).
+ROUTER_GB = 0.25
+PRICE_LAMBDA_ARM_GB_SECOND = 0.0000133334
+PRICE_LAMBDA_REQUEST = 0.0000002
 
 HOOKS = {
     "port": HOOK_PORT,
@@ -862,6 +866,48 @@ def cmd_pool(ctx: Ctx, args: argparse.Namespace) -> None:
         )
 
 
+def pool_info(ctx: Ctx) -> dict[str, dict[str, Any]]:
+    """GET /info from every running pool MicroVM, straight to its endpoint (not via the router)."""
+    out: dict[str, dict[str, Any]] = {}
+    for item in query_all(pool_table(ctx, stack_outputs(ctx)), "pool"):
+        vm_id = item["sk"]
+        try:
+            vm = ctx.mvm.get_microvm(microvmIdentifier=vm_id)
+        except ctx.mvm.exceptions.ResourceNotFoundException:
+            continue
+        if vm["state"] != "RUNNING":
+            continue
+        try:
+            decider = Decider(endpoint_url(vm), token_provider=lambda v=vm_id: mint_token(ctx, v))
+            out[vm_id] = decider.request("GET", "/info")
+        except DeciderError as exc:
+            say(f"  /info failed on {vm_id}: {exc}")
+    return out
+
+
+def estimate_cost(before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]],
+                  wall: float, requests: int, mean_rtt_s: float) -> dict[str, float]:
+    """Estimated USD for one loadtest, from Lambda MicroVM baseline-plus-consumption billing.
+
+    Baseline (MEMORY_MIB, 2 GB per vCPU) is billed while running; usage above it only while
+    consumed. Each MicroVM counts as running for the whole test. Extra vCPU = process CPU
+    seconds beyond the baseline vCPUs; extra memory = RSS above the baseline. A MicroVM that
+    launched during the test has no starting CPU reading, so only its baseline and memory count.
+    """
+    gb = MEMORY_MIB / 1024
+    vcpu = gb / 2
+    baseline = extra_cpu = extra_mem = 0.0
+    for vm_id, info in after.items():
+        baseline += wall * (vcpu * PRICE_VCPU_SECOND + gb * PRICE_GB_SECOND)
+        if vm_id in before and "cpu_seconds" in info:
+            cpu = info["cpu_seconds"] - before[vm_id]["cpu_seconds"]
+            extra_cpu += max(0.0, cpu - vcpu * wall) * PRICE_VCPU_SECOND
+        extra_mem += max(0.0, info.get("rss_gb", 0.0) - gb) * wall * PRICE_GB_SECOND
+    router = requests * (mean_rtt_s * ROUTER_GB * PRICE_LAMBDA_ARM_GB_SECOND + PRICE_LAMBDA_REQUEST)
+    return {"baseline": baseline, "extra_cpu": extra_cpu, "extra_mem": extra_mem, "router": router,
+            "total": baseline + extra_cpu + extra_mem + router}
+
+
 def cmd_loadtest(ctx: Ctx, args: argparse.Namespace) -> None:
     url = stack_outputs(ctx)["Url"]
     key = args.key or os.environ.get("DECIDER_API_KEY")
@@ -873,6 +919,7 @@ def cmd_loadtest(ctx: Ctx, args: argparse.Namespace) -> None:
     probe.ask(state, questions)
     say(f"warm-up request: {probe.last_round_trip_ms:.0f} ms via {probe.last_headers.get('x-decider-instance')}")
 
+    before = pool_info(ctx)
     say(f"{args.clients} clients x {args.requests} requests, each 3 questions")
     started = time.time()
 
@@ -899,6 +946,23 @@ def cmd_loadtest(ctx: Ctx, args: argparse.Namespace) -> None:
     for instance in sorted({r[2] for r in ok}, key=lambda i: min(r[0] for r in ok if r[2] == i)):
         served = [r for r in ok if r[2] == instance]
         say(f"  {instance}: {len(served)} requests, first one sent at +{min(r[0] for r in served):.1f} s")
+    after = pool_info(ctx)
+    for vm_id, info in after.items():
+        say(
+            f"  {vm_id}: precision {info.get('precision', 'fp32')} torso {info.get('torso_dtype', '?')} "
+            f"rss {info.get('rss_gb', '?')} GB, cpu {info.get('cpu')}, threads {info.get('torch_threads')}"
+            + ("" if vm_id in before else " (launched during the test)")
+        )
+    if ok:
+        rtts = [r[1] for r in ok if r[1] is not None]
+        cost = estimate_cost(before, after, wall, len(results), sum(rtts) / len(rtts) / 1000)
+        per_1k = cost["total"] / len(ok) * 1000
+        say(
+            f"  estimated cost ${cost['total']:.6f} (MicroVM baseline {cost['baseline']:.6f}, "
+            f"above-baseline vCPU {cost['extra_cpu']:.6f}, above-baseline memory {cost['extra_mem']:.6f}, "
+            f"router {cost['router']:.6f})"
+        )
+        say(f"  estimated cost per 1k decisions: ${per_1k:.4f}  ({len(ok)} decisions, {wall:.1f} s wall)")
     cmd_pool(ctx, args)
 
 

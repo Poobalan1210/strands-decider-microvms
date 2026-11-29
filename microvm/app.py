@@ -41,6 +41,10 @@ API_PORT = int(os.environ.get("DECIDER_API_PORT", "8080"))
 HOOK_PORT = int(os.environ.get("DECIDER_HOOK_PORT", "9001"))
 # 0 means one torch thread per CPU the process can use.
 TORCH_THREADS = int(os.environ.get("DECIDER_TORCH_THREADS", "0"))
+# Torso precision on CPU. "fp32": the upstream default, which upcasts the bf16 checkpoint
+# (about 2x the memory). "bf16": keep the checkpoint's bf16 weights (Well-Architected
+# review finding PERF02-BP03). The readout head stays fp32 either way.
+PRECISION = os.environ.get("DECIDER_PRECISION", "fp32")
 
 HOOKS = "/aws/lambda-microvms/runtime/v1"
 
@@ -108,8 +112,20 @@ class Decider:
         started = time.perf_counter()
         try:
             threads = apply_torch_threads()
-            log.info("loading %s from %s on %s with %d threads", MODEL_NAME, CHECKPOINT, DEVICE, threads)
+            log.info(
+                "loading %s from %s on %s with %d threads, precision %s",
+                MODEL_NAME, CHECKPOINT, DEVICE, threads, PRECISION,
+            )
             from strands_decider.server import create_app, get_engine
+
+            if PRECISION == "bf16":
+                from strands_decider.infer import SystemOneEngine
+
+                # Upstream upcasts a bf16 torso to fp32 on every CPU (measured faster on an
+                # M3 Pro). Graviton3/4 have native bf16 instructions, so keep bf16 here.
+                SystemOneEngine._upcast_torso_for_cpu = lambda self: None
+            elif PRECISION != "fp32":
+                raise ValueError(f"DECIDER_PRECISION must be fp32 or bf16, not {PRECISION!r}")
 
             app = create_app(CHECKPOINT, device=DEVICE, model_name=MODEL_NAME)
             engine = get_engine()
@@ -188,10 +204,22 @@ def platform_info() -> dict[str, Any]:
         "machine": platform.machine(),
         "cpus": usable_cpus(),
     }
+    info["precision"] = PRECISION
     torch = __import__("sys").modules.get("torch")
     if torch is not None:
         info["torch"] = torch.__version__
         info["torch_threads"] = torch.get_num_threads()
+    if decider.engine is not None:
+        with contextlib.suppress(StopIteration, AttributeError):
+            info["torso_dtype"] = str(next(decider.engine.model.torso.parameters()).dtype)
+    # Process memory and CPU time, for the cost estimate in `mvm.py loadtest`.
+    with contextlib.suppress(OSError):
+        with open("/proc/self/status") as fh:
+            status = dict(line.split(":", 1) for line in fh if ":" in line)
+        info["rss_gb"] = round(int(status["VmRSS"].split()[0]) / 1024 / 1024, 2)
+        info["peak_rss_gb"] = round(int(status["VmHWM"].split()[0]) / 1024 / 1024, 2)
+    times = os.times()
+    info["cpu_seconds"] = round(times.user + times.system, 2)
     with contextlib.suppress(OSError):
         with open("/proc/meminfo") as fh:
             total_kb = next(int(line.split()[1]) for line in fh if line.startswith("MemTotal:"))

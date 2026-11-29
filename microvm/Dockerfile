@@ -32,6 +32,8 @@ RUN if [ "$SKIP_PREFETCH" = "1" ]; then echo "skipping weight download"; else py
 
 COPY app.py /app/app.py
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+# fp32 (upstream CPU default) or bf16 (see app.py PRECISION).
+ENV DECIDER_PRECISION=fp32
 WORKDIR /app
 EXPOSE 8080 9001
 CMD ["python", "/app/app.py"]
