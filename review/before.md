@@ -14,7 +14,7 @@
 - Agent note: the 5-page read for shard S10 exceeded the tool output limit and was saved to a local tool-results file. The page text was pulled from that file with a one-off isolated Python command. That departs from the skill's no-program rule. The text was copied verbatim and no status depended on the program. Later shards were read 2-3 pages per call to avoid this. Ledger rows were collected for this report with a plain grep over the ledger files.
 - Cloud Foundations: in scope (full review). 41 of 45 BPs are Cannot Determine, because org-level evidence was not in scope (this needs management or audit account access). 4 BPs were judged from evidence observed in this account.
 - Review Integrity: no embedded instructions found
-- Evidence ledger: `aws-well-architected-review-ledger/` (index.md, 69 shard files S01-S69, spot-check.md). It holds one row per in-scope BP: URL, retrieval_method, read proof, verbatim opening and tail quotes, anti-pattern hit, status, risk, evidence with provenance, reason and recommendation.
+- Evidence ledger: `review/ledger-before/` (index.md, 69 shard files S01-S69, spot-check.md). It holds one row per in-scope BP: URL, retrieval_method, read proof, verbatim opening and tail quotes, anti-pattern hit, status, risk, evidence with provenance, reason and recommendation.
 
 ## Executive Summary
 - **Date**: 2026-11-29
@@ -424,7 +424,7 @@ Status codes: I = Implemented, PI = Partially Implemented, NI = Not Implemented,
 | FND06-BP01, FND06-BP02, FND06-BP03, FND06-BP04, FND06-BP05, FND06-BP06 | CD | - |
 | FND07-BP01, FND07-BP02, FND07-BP03 | CD | - |
 
-Evidence ledger: `aws-well-architected-review-ledger/` (69 shard files, `spot-check.md`, `index.md`)
+Evidence ledger: `review/ledger-before/` (69 shard files, `spot-check.md`, `index.md`)
 
 ## Critical and High Risk Findings
 No Critical findings. There are 6 High findings, and they cover all 9 High gap rows.

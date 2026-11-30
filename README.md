@@ -15,7 +15,7 @@ This repository is our entry to the AWS Builder Center hackathon **"Let the Agen
 
 ## What the review found, and what we changed
 
-The review ran in Claude Code with the prompt *"Use the aws-well-architected-review skill from the Agent Toolkit to review this project"*. It read all 261 best-practice pages live and judged each one against this code, with file and line evidence. It found 0 Critical, 6 High, 18 Medium and 16 Low findings, and gave an overall maturity of 3 out of 5. The full report is in [`review/before.md`](review/before.md), and the per-best-practice evidence ledger is in [`aws-well-architected-review-ledger/`](aws-well-architected-review-ledger/).
+The review ran in Claude Code with the prompt *"Use the aws-well-architected-review skill from the Agent Toolkit to review this project"*. It read all 261 best-practice pages live and judged each one against this code, with file and line evidence. It found 0 Critical, 6 High, 18 Medium and 16 Low findings, and gave an overall maturity of 3 out of 5. The full report is in [`review/before.md`](review/before.md), and the per-best-practice evidence ledger is in [`review/ledger-before/`](review/ledger-before/).
 
 | Finding | What was wrong | What we changed | Measured result |
 |---|---|---|---|
