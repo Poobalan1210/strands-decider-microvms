@@ -2,12 +2,20 @@
 # CI (tests, pip-audit, bandit, gitleaks) runs on each one before it can be merged.
 version: 2
 updates:
+  # boto3 pins the botocore release it was built with, and botocore pins s3transfer's range,
+  # so they only install together: one PR per directory instead of three that conflict.
   - package-ecosystem: pip
     directory: /router
     schedule: {interval: weekly}
+    groups:
+      aws-sdk:
+        patterns: [boto3, botocore, s3transfer]
   - package-ecosystem: pip
     directory: /
     schedule: {interval: weekly}
+    groups:
+      aws-sdk:
+        patterns: [boto3, botocore, s3transfer]
   # The MicroVM image: a merge here still needs `mvm.py deploy` and an answer check on bf16.
   - package-ecosystem: pip
     directory: /microvm
