@@ -77,7 +77,7 @@ export const chosen = {
   // What the change uncovered afterwards, told as it happened.
   aftermath: [
     { title: "MicroVMs started to stop answering",
-      text: "After the switch, a pool MicroVM would sometimes report RUNNING but not answer. Self-healing (M11) replaced it, so callers got slow answers instead of errors: 3 replacements on 2026-11-30." },
+      text: "After the switch, a pool MicroVM would sometimes report RUNNING but not answer. Self-healing (M11) replaced it, so callers got slow answers instead of errors: 5 replacements on 2026-11-30." },
     { title: "Reproduced on a test MicroVM",
       text: "After 3 to 5 idle minutes the process's memory fell from 3.5 GB to 1-2 GB, and the next request took 15-19 s instead of 2 s. The one after it was normal again." },
     { title: "The cause in the code",

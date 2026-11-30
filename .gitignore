@@ -10,3 +10,9 @@ review/logs/
 web/node_modules/
 web/dist/
 web/*.tsbuildinfo
+
+# Video build output (the MP4 is uploaded to YouTube, not committed)
+review/video/*.mp4
+review/video/shots/
+review/video/audio/
+review/video/segments/

@@ -46,7 +46,7 @@ How each fix was checked, step by step: [`review/fixes.md`](review/fixes.md). Ra
 - The fp32 pool ran on Graviton3 and Graviton4; the bf16 pool ran on Graviton4 only, so part of the latency gain may come from the chip. The memory saving does not depend on the chip.
 - Costs are estimates from public Lambda MicroVM pricing.
 - Load-test targets depend on the chip Lambda picks. On image v6 on Graviton3, p90 was 4.4 s (pass) but cost was $0.377 per 1k (fail). On v5 on Graviton4, p90 was 10.6 s (fail) and cost was $0.213 (pass). The $0.30 target came from Graviton4-only runs.
-- Pool MicroVMs sometimes stopped answering: 3 replacements on 2026-11-30. Self-healing answered the affected requests. The main cause is found (bf16 weights memory-mapped and dropped while idle) and fixed in image v7; a remaining intermittent slowdown is still being measured ([`review/fixes.md`](review/fixes.md)).
+- Pool MicroVMs sometimes stopped answering: 5 replacements on 2026-11-30 (09:29, 10:12, 10:21, 13:12, 13:23 UTC). Self-healing answered the affected requests. The main cause is found (bf16 weights memory-mapped and dropped while idle) and fixed in image v7; a remaining intermittent slowdown is still being measured ([`review/fixes.md`](review/fixes.md)).
 - The 6-client load test from review 1 now mostly gets 429s, because one key may have only 2 requests in flight (H2). Run `loadtest --clients 2` per key.
 - The root cause of the MicroVM hangs is not yet known. The fix detects and replaces a hung MicroVM, and logs the stack of the stuck thread so the next hang shows where it is.
 

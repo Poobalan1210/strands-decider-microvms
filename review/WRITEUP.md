@@ -2,7 +2,7 @@
 
 **Strands Decider on AWS Lambda MicroVMs, reviewed by the Agent Toolkit Well-Architected Review skill**
 
-Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https://d3icqfxjp9q43w.cloudfront.net/
+Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https://d3icqfxjp9q43w.cloudfront.net/ · Video (3 min): VIDEO_LINK
 
 ## What I built
 
@@ -82,7 +82,7 @@ Each side is 3 runs of `mvm.py loadtest --clients 6 --requests 6` on the live en
 
 ## What the fix uncovered
 
-Self-healing kept the service up, but it kept having to: 3 MicroVMs stopped answering in one day. Each time, the MicroVM's own log went quiet after launch, as if the process had frozen. So I measured it on a test MicroVM with nothing else touching it:
+Self-healing kept the service up, but it kept having to: 5 MicroVMs stopped answering in one day. Each time, the MicroVM's own log went quiet after launch, as if the process had frozen. So I measured it on a test MicroVM with nothing else touching it:
 
 | Idle gap | Process memory before the next request | Next request (model time) |
 |---|---|---|

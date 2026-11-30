@@ -219,3 +219,12 @@ Repeated idle gaps of 90-300 s, first request after each gap. Columns: wall time
   - On Graviton4, single requests through the router took about 1.1-1.3 s on v5 (torch 2.7.1, router log 13:12-13:13);
   - v6-v8 (torch 2.13) show 1.5-1.7 s of model time.
   - These are different MicroVMs and runs, not a controlled A/B. **Next check:** v5 and v8 test MicroVMs on the same chip, with the same request.
+
+**Correction (count of replacements on 2026-11-30):** the router log has 5 `event=unhealthy` replacements that day, not 3 or 4 as written above:
+- 09:29:20 (request got 502)
+- 10:12:20 (health probe failed)
+- 10:21:14 (request got no answer)
+- 13:12:19
+- 13:23:01
+
+An earlier query covered only the last 90 minutes. The 10:12 and 10:21 ones were on image 4.0, which was already bf16.

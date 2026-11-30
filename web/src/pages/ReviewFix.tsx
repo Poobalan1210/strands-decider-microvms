@@ -1,7 +1,17 @@
-import { CheckCircle2, FileCode2, Quote, Search } from "lucide-react";
+import { CheckCircle2, ExternalLink, FileCode2, FileText, Quote, Search } from "lucide-react";
 import { Badge, Card, PageHeader } from "../components/ui";
 import { MetricRow } from "../components/Metric";
-import { chosen, results } from "../lib/data";
+import { chosen, repoFile, results } from "../lib/data";
+
+const EVIDENCE = [
+  { label: "fp32 load tests (before)", path: "review/baseline.txt" },
+  { label: "bf16 load tests (after)", path: "review/after.txt" },
+  { label: "Noisy-neighbour test", path: "review/fairness.txt" },
+  { label: "Every fix, step by step", path: "review/fixes.md" },
+  { label: "Review 1 report", path: "review/before.md" },
+  { label: "Review 2 report", path: "review/after.md" },
+  { label: "Evidence ledger (one row per best practice)", path: "aws-well-architected-review-ledger/index.md" },
+];
 
 export default function ReviewFix() {
   const measured = results.metrics.some((m) => m.before != null && m.after != null);
@@ -44,6 +54,14 @@ export default function ReviewFix() {
             <ul className="list-disc space-y-1.5 pl-5 text-sm muted">{results.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
           </div>
         )}
+        <div className="mt-4">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide muted">Check the numbers yourself: raw output in the repository</div>
+          <div className="flex flex-wrap gap-2">
+            {EVIDENCE.map((e) => (
+              <a key={e.path} href={repoFile(e.path)} target="_blank" rel="noreferrer" className="btn-ghost text-xs"><FileText size={14} />{e.label}<ExternalLink size={12} /></a>
+            ))}
+          </div>
+        </div>
       </Card>
 
       <Card title={<span className="flex items-center gap-2"><Search size={18} className="text-amber-500" />What the fix uncovered</span>}
