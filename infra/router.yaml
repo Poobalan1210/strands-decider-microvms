@@ -62,12 +62,41 @@ Parameters:
     Default: 20
     MinValue: 1
     Description: Reserved concurrency, which caps simultaneous requests through the router.
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional. Email address subscribed to the alarm topic (SNS sends a confirmation mail first).
+      Leave empty to create the topic and alarms without a subscription.
+  SlowRequestMs:
+    Type: Number
+    Default: 30000
+    MinValue: 1000
+    Description: Alarm when the router's p90 duration stays above this for 10 minutes.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
 
 Resources:
   PoolTable:
     Type: AWS::DynamoDB::Table
+    # Holds every issued API key hash. Retain keeps the keys through a stack delete or a
+    # replacing change, and PITR allows a restore to any second in the last 35 days
+    # (Well-Architected review finding H5: REL09-BP01, REL09-BP03).
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: API key hashes and pool state; keys cannot be recovered from anywhere else.
+        must: Keep DeletionPolicy and UpdateReplacePolicy Retain and PITR on.
     Properties:
       BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - {AttributeName: pk, AttributeType: S}
         - {AttributeName: sk, AttributeType: S}
@@ -204,8 +233,179 @@ Resources:
       Principal: events.amazonaws.com
       SourceArn: !GetAtt MaintainSchedule.Arn
 
+  # ---------------------------------------------------------------- alarms
+  # Well-Architected review finding H3 (OPS06-BP01, REL06-BP03, REL11-BP01): the router's
+  # failures and self-healing used to reach the logs only. Each alarm notifies on ALARM and OK,
+  # so the topic also says when the endpoint has healed.
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: One place for every alarm of this stack to notify.
+        must: CloudWatch alarms publish here; an AWS managed SNS key would block them, so no KMS key.
+    Properties:
+      DisplayName: Strands Decider alarms
+
+  AlarmEmail:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  ServerErrorFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RouterLogGroup
+      FilterPattern: '{ $.event = "request" && $.status >= 500 }'
+      MetricTransformations:
+        - {MetricNamespace: StrandsDecider, MetricName: ServerErrors, MetricValue: "1", DefaultValue: 0}
+
+  RouterExceptionFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RouterLogGroup
+      FilterPattern: '{ $.event = "error" }'
+      MetricTransformations:
+        - {MetricNamespace: StrandsDecider, MetricName: RouterExceptions, MetricValue: "1", DefaultValue: 0}
+
+  LaunchFailedFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RouterLogGroup
+      FilterPattern: '{ $.event = "launch-failed" }'
+      MetricTransformations:
+        - {MetricNamespace: StrandsDecider, MetricName: LaunchFailed, MetricValue: "1", DefaultValue: 0}
+
+  VmLostFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RouterLogGroup
+      FilterPattern: '{ $.event = "forget" && $.reason = "terminated" }'
+      MetricTransformations:
+        - {MetricNamespace: StrandsDecider, MetricName: MicrovmLost, MetricValue: "1", DefaultValue: 0}
+
+  ServerErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-5xx"
+      AlarmDescription: Callers got 5xx answers from the decider endpoint.
+      Namespace: StrandsDecider
+      MetricName: ServerErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  RouterExceptionAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-exceptions"
+      AlarmDescription: The router hit an unhandled exception.
+      Namespace: StrandsDecider
+      MetricName: RouterExceptions
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  LaunchFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-launch-failed"
+      AlarmDescription: A MicroVM failed to launch (often the account's MicroVM memory quota).
+      Namespace: StrandsDecider
+      MetricName: LaunchFailed
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  MicrovmLostAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-microvm-lost"
+      AlarmDescription: A pool MicroVM disappeared mid-request and the router dropped it.
+      Namespace: StrandsDecider
+      MetricName: MicrovmLost
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  RouterErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-lambda-errors"
+      AlarmDescription: The router Lambda function returned errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref RouterFunction}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  RouterThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-throttles"
+      AlarmDescription: Requests hit the router's reserved concurrency and were throttled.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions: [{Name: FunctionName, Value: !Ref RouterFunction}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  SlowRequestsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-slow"
+      AlarmDescription: The router's p90 duration stayed above SlowRequestMs for 10 minutes.
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions: [{Name: FunctionName, Value: !Ref RouterFunction}]
+      ExtendedStatistic: p90
+      Period: 300
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: !Ref SlowRequestMs
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
 Outputs:
   Url:
     Value: !GetAtt RouterUrl.FunctionUrl
   TableName:
     Value: !Ref PoolTable
+  AlarmTopicArn:
+    Value: !Ref AlarmTopic

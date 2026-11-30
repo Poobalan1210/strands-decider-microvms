@@ -606,7 +606,8 @@ def cmd_stop(ctx: Ctx, args: argparse.Namespace) -> None:
 
 def cmd_destroy(ctx: Ctx, args: argparse.Namespace) -> None:
     plan = [
-        f"delete stack {STACK_NAME} (router, URL, API keys, pool table, schedule)",
+        f"delete stack {STACK_NAME} (router, URL, schedule, alarms); the pool table with the API keys is"
+        " retained (DeletionPolicy Retain) and must be deleted by hand",
         f"terminate every MicroVM from image {IMAGE_NAME} and delete the image",
         f"delete IAM roles {ctx.build_role} and {ctx.exec_role}",
         f"empty and delete s3://{ctx.bucket}",
@@ -805,6 +806,7 @@ def cmd_router(ctx: Ctx, args: argparse.Namespace) -> None:
             "BaseIdleSeconds": int(args.base_idle_minutes * 60),
             "BurstSuspendedSeconds": int(args.burst_suspended_minutes * 60),
             "RouterConcurrency": args.concurrency,
+            "AlertEmail": args.alert_email,
         },
     )
     say(f"\nURL: {outputs['Url']}")
@@ -985,6 +987,8 @@ def main() -> None:
                    help="the same for base MicroVMs; up to 480 keeps one warm through event hours")
     p.add_argument("--burst-suspended-minutes", type=float, default=30, help="terminate burst MicroVMs after this long suspended")
     p.add_argument("--concurrency", type=int, default=20, help="router reserved concurrency (simultaneous requests)")
+    p.add_argument("--alert-email", default=os.environ.get("DECIDER_ALERT_EMAIL", ""),
+                   help="email subscribed to the alarm topic (default: $DECIDER_ALERT_EMAIL; empty for none)")
     p.set_defaults(func=cmd_router)
 
     p = sub.add_parser("keys", help="manage API keys for the shared URL")
