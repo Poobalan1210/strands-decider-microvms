@@ -49,7 +49,7 @@ def shoot(url: str, out: Path, width: int, height: int, scale: float) -> None:
 SLIDES = {
     "s02_skill": ("""
 <div class="eyebrow">Step 1 · Run the skill, by name</div>
-<h1>Agent Toolkit <em>Well-Architected Review</em> skill, in Claude Code</h1>
+<h1>AWS Agent Toolkit <em>Well-Architected Review</em> skill, in Claude Code</h1>
 <div class="card mono" style="font-size:27px;line-height:1.5;margin-bottom:34px">&gt; Use the aws-well-architected-review skill from the Agent Toolkit to review this project
   (infra/router.yaml, router/, microvm/, scripts/mvm.py)</div>
 <div class="grid" style="grid-template-columns:repeat(4,1fr)">
@@ -148,7 +148,7 @@ round trip   <span class="ok">1.73 s · 1.96 s · 1.97 s</span>
   <div class="card"><div class="small">High findings</div><div class="big">6 → <span class="ok">1</span></div></div>
 </div>
 <div class="card mono" style="font-size:28px;line-height:1.7">Code + both reviews   github.com/Poobalan1210/strands-decider-microvms
-Website              d3icqfxjp9q43w.cloudfront.net</div>""", "Voice: Amazon Polly (Kajal, neural) · Review: Agent Toolkit Well-Architected Review skill"),
+Website              d3icqfxjp9q43w.cloudfront.net</div>""", "Voice: Amazon Polly (Kajal, neural) · Review: AWS Agent Toolkit Well-Architected Review skill"),
 }
 
 # Website captures: page, full height in CSS px, then crops (top y in CSS px, height 810 = 1080/1.3333).

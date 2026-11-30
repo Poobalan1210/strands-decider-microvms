@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Braces, Gauge, Lock, MoonStar, RefreshCw, ShieldCheck, Zap } from "lucide-react";
-import { Card } from "../components/ui";
+import { ArrowRight, Braces, Gauge, Lock, MoonStar, RefreshCw, Server, ShieldCheck, Zap } from "lucide-react";
+import { Badge, Card } from "../components/ui";
 import { project, review } from "../lib/data";
 
 function Architecture() {
@@ -42,11 +42,13 @@ export default function Home() {
         <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand-600/40 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-amber-400/20 blur-3xl" />
         <div className="relative max-w-3xl">
-          <h1 className="text-3xl font-extrabold tracking-tight sm:text-5xl">
+          <Badge tone="warn"><Server size={12} /> A hosted provider for Strands Decider models</Badge>
+          <h1 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">
             Ask typed questions about any text. <span className="text-amber-300">Get calibrated answers.</span>
           </h1>
           <p className="mt-4 text-lg text-slate-300">
-            {project.name} is a shared decision model your apps can call. Send a support message, a review or a form answer,
+            Strands Decider models had no hosted provider: to use one, you had to run the model yourself. So we built one.{" "}
+            {project.name} is a shared endpoint your apps can call. Send a support message, a review or a form answer,
             ask what you need to know, and act on the answers automatically.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
@@ -83,7 +85,7 @@ export default function Home() {
         <ShieldCheck className="text-amber-500" size={26} />
         <div className="flex-1">
           <div className="font-semibold">Reviewed by an AI agent, then improved</div>
-          <div className="text-sm muted">The Agent Toolkit Well-Architected Review skill read {review.bpsRead} best practices, twice. High findings went from {s.High} to {s2?.High}. See every finding, what we fixed, the measured before and after, and what is still open.</div>
+          <div className="text-sm muted">The AWS Agent Toolkit Well-Architected Review skill read {review.bpsRead} best practices, twice. High findings went from {s.High} to {s2?.High}. See every finding, what we fixed, the measured before and after, and what is still open.</div>
         </div>
         <span className="inline-flex items-center gap-1 text-sm font-semibold text-amber-700 dark:text-amber-300">See the review <ArrowRight size={16} className="transition group-hover:translate-x-0.5" /></span>
       </Link>

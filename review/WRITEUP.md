@@ -5,7 +5,8 @@
 Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https://d3icqfxjp9q43w.cloudfront.net/ · Video (3 min): VIDEO_LINK
 
 > **TL;DR**
-> - **Finding:** the Agent Toolkit Well-Architected Review skill (H4, PERF02-BP03) flagged that my 2B model ran in fp32, about 9 GB, on a 4 GB Lambda MicroVM baseline, although the Graviton CPU supports bf16.
+> - **What:** Strands Decider models had no hosted model provider, so I built one: a shared endpoint on AWS Lambda MicroVMs that suspends when idle.
+> - **Finding:** the AWS Agent Toolkit Well-Architected Review skill (H4, PERF02-BP03) flagged that my 2B model ran in fp32, about 9 GB, on a 4 GB Lambda MicroVM baseline, although the Graviton CPU supports bf16.
 > - **Fix:** serve it in bf16. Measured over 3 load-test runs each, with answers unchanged: **p50 latency −52%, memory −54%, estimated cost per 1,000 decisions −68%**.
 > - **Twist:** in bf16 the weights stayed memory-mapped from disk, and the kernel dropped them whenever the MicroVM sat idle. I measured it, found the cause and fixed it; the review's self-healing advice kept users served meanwhile. A re-run of the skill: High findings **6 → 1**.
 
@@ -13,14 +14,14 @@ Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https
 
 ## What I built
 
-Strands Decider is a shared decision model for community builders. Your app sends a piece of text, such as a support message, a review or a form answer, along with typed questions. It gets back calibrated answers:
+**Strands Decider models had no hosted model provider.** To use one, you had to download a 2B-parameter model and run it yourself. So I built one: a shared, hosted provider for Strands Decider models. Your app sends a piece of text, such as a support message, a review or a form answer, along with typed questions. It gets back calibrated answers:
 
 ```
 "Help! My payouts have been failing for 3 days!"
   → is_urgent: yes (0.86) · team: billing (0.78) · frustration: frustrated
 ```
 
-Hosting a 2B-parameter model is the part most builders cannot do, so I host it once for everyone:
+Hosting the model is the part most builders cannot do, so I host it once for everyone:
 
 - One HTTPS URL with API keys.
 - A router Lambda that checks the key and picks a MicroVM.
@@ -30,7 +31,7 @@ I built it in a weekend. It worked, and I thought it was solid.
 
 ## Running the skill
 
-In Claude Code I used this prompt: *"Use the aws-well-architected-review skill from the Agent Toolkit to review this project (infra/router.yaml, router/, microvm/, scripts/mvm.py)"*. I ran it in full mode.
+The review was done by the **AWS Agent Toolkit Well-Architected Review skill**, run inside Claude Code (not the separate AWS Well-Architected Agent product). I used this prompt: *"Use the aws-well-architected-review skill from the Agent Toolkit to review this project (infra/router.yaml, router/, microvm/, scripts/mvm.py)"*. I ran it in full mode.
 
 The skill pulled the live framework index and **read all 261 best-practice pages**: the six pillars plus Cloud Foundations.
 - It judged each page against my code, citing file and line evidence.

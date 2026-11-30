@@ -33,7 +33,7 @@ export interface Finding {
 
 export const project = {
   name: "Strands Decider",
-  tagline: "A free, shared decision model for community builders",
+  tagline: "A hosted provider for Strands Decider models",
   region: "ap-south-1 (Mumbai)",
   model: "strands-decider-2B",
   repo: "https://github.com/Poobalan1210/strands-decider-microvms",
@@ -259,7 +259,7 @@ const findings2: Finding[] = [
 ];
 
 export const review = {
-  skill: "Agent Toolkit Well-Architected Review skill",
+  skill: "AWS Agent Toolkit Well-Architected Review skill",
   date: "2026-11-29",
   statusDate: "2026-11-30",
   bpsRead: 261,

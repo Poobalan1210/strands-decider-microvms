@@ -22,11 +22,12 @@ FONT = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 4
 SCENES = [
     ("Last week, my model took up to nine and a half seconds to answer a question. I thought that was just what AI costs. "
      "Then I asked an AI agent to review my build, and it told me I was wrong.", ["POSTER"]),
-    ("I run Strands Decider. Developers send it a support message or a review, ask typed questions, and get calibrated answers back. "
-     "It runs on a small pool of AWS Lambda MicroVMs, so nobody has to host a model themselves.", ["c_home"]),
+    ("Strands Decider models had no hosted provider. To use one, you had to run the model yourself. So I built one. "
+     "Developers send it a support message or a review, ask typed questions, and get calibrated answers back, "
+     "from a small pool of AWS Lambda MicroVMs.", ["c_home"]),
     ("Here it is, live, tonight. A support message goes in. Urgent: yes. Team: billing. The writer: frustrated. "
      "With the MicroVM awake, that answer took under two seconds.", ["s02b_live"]),
-    ("I ran the Agent Toolkit Well-Architected Review skill in Claude Code. It read all 261 best-practice pages, and checked each one against my code. "
+    ("I ran the AWS Agent Toolkit Well-Architected Review skill in Claude Code. It read all 261 best-practice pages, and checked each one against my code. "
      "Six High findings. The one I didn't see coming was H4. This is the story of that one fix.", ["s02_skill"]),
     ("My model was running in 32-bit floats. Nine gigabytes, on a MicroVM with a four-gigabyte baseline. And my own info endpoint showed the Graviton chip supports bf16. "
      "The library was quietly upcasting every weight, because bf16 was slow on a laptop. On Graviton, it isn't. "

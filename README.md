@@ -11,7 +11,7 @@ A free, shared decision model for community builders (AWS User Group Madurai). Y
 
 The model is strands-decider-2B. It runs on a small pool of **AWS Lambda MicroVMs** (Graviton). A router Lambda behind one HTTPS URL sits in front of the pool.
 
-This repository is our entry to the AWS Builder Center hackathon **"Let the Agent Review you"**. We ran the **Agent Toolkit Well-Architected Review skill** on the project, fixed what it found, and measured each fix before and after.
+This repository is our entry to the AWS Builder Center hackathon **"Let the Agent Review you"**. We ran the **AWS Agent Toolkit Well-Architected Review skill** on the project, fixed what it found, and measured each fix before and after.
 
 ## What the review found, and what we changed
 

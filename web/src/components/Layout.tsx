@@ -63,7 +63,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             <Logo size={34} />
             <div className="leading-tight">
               <div className="font-bold">{project.name}</div>
-              <div className="hidden text-[11px] muted sm:block">Shared decision model on Lambda MicroVMs</div>
+              <div className="hidden text-[11px] muted sm:block">Hosted Strands Decider models on Lambda MicroVMs</div>
             </div>
           </NavLink>
 
