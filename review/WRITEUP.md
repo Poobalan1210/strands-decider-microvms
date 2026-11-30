@@ -116,3 +116,25 @@ The fix copies the weights into private memory once at load. Memory now holds at
 ## What I learned
 
 The best finding was the one I didn't expect, and its evidence came from my own endpoint. A correct fix can change behaviour you never knew you depended on. The review showed me where to look; measuring showed me when to keep looking.
+
+## Links
+
+**The app** (website)
+- Home: https://d3icqfxjp9q43w.cloudfront.net/
+- Try it live, no sign-up (press **Use the demo key**): https://d3icqfxjp9q43w.cloudfront.net/#/playground
+- Docs and API: https://d3icqfxjp9q43w.cloudfront.net/#/docs
+
+**The Well-Architected review** (website)
+- Before and after, and what is still open: https://d3icqfxjp9q43w.cloudfront.net/#/review
+- Every finding from both reviews, with its status: https://d3icqfxjp9q43w.cloudfront.net/#/review/findings
+- The fix, measured, and what it uncovered: https://d3icqfxjp9q43w.cloudfront.net/#/review/fix
+
+**The details** (GitHub)
+- Code: https://github.com/Poobalan1210/strands-decider-microvms
+- Review 1 report: https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/before.md
+- Review 2 report: https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/after.md
+- Evidence ledger, one row per best practice: https://github.com/Poobalan1210/strands-decider-microvms/blob/main/aws-well-architected-review-ledger/index.md
+- Every fix, step by step, with evidence: https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/fixes.md
+- Raw load tests: [fp32 (before)](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/baseline.txt) · [bf16 (after)](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/after.txt) · [noisy-neighbour test](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/fairness.txt)
+- Incident playbooks: https://github.com/Poobalan1210/strands-decider-microvms/blob/main/docs/playbooks.md
+- Video script: https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/VIDEO_SCRIPT.md
