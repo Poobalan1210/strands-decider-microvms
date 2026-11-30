@@ -1,8 +1,13 @@
-# The review said my model was too big. Shrinking it exposed a bug I would never have found.
+# Well-Architected review → bf16 on Lambda MicroVMs: −52% p50 latency, −68% cost, and the hidden bug it exposed
 
-**Strands Decider on AWS Lambda MicroVMs, reviewed by the Agent Toolkit Well-Architected Review skill**
+**The review said my model was too big. Shrinking it exposed a bug I would never have found.**
 
 Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https://d3icqfxjp9q43w.cloudfront.net/ · Video (3 min): VIDEO_LINK
+
+> **TL;DR**
+> - **Finding:** the Agent Toolkit Well-Architected Review skill (H4, PERF02-BP03) flagged that my 2B model ran in fp32, about 9 GB, on a 4 GB Lambda MicroVM baseline, although the Graviton CPU supports bf16.
+> - **Fix:** serve it in bf16. Measured over 3 load-test runs each, with answers unchanged: **p50 latency −52%, memory −54%, estimated cost per 1,000 decisions −68%**.
+> - **Twist:** in bf16 the weights stayed memory-mapped from disk, and the kernel dropped them whenever the MicroVM sat idle. I measured it, found the cause and fixed it; the review's self-healing advice kept users served meanwhile. A re-run of the skill: High findings **6 → 1**.
 
 ## What I built
 
