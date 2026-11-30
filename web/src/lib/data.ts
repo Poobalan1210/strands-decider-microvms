@@ -68,15 +68,20 @@ export const results = {
   beforeLabel: "fp32",
   afterLabel: "bf16",
   method:
-    "python scripts/mvm.py loadtest --clients 6 --requests 6 on the live endpoint, same region, pool and settings; median of 3 runs. Cost is an estimate from Lambda MicroVM baseline-plus-consumption pricing.",
+    "python scripts/mvm.py loadtest --clients 6 --requests 6 on the live endpoint, same region, pool and settings; median of 3 runs each (review/baseline.txt, review/after.txt). Cost is an estimate from Lambda MicroVM baseline-plus-consumption pricing.",
+  caveats: [
+    "The fp32 pool ran on one Graviton3 and one Graviton4 MicroVM; the bf16 pool ran on two Graviton4. Part of the latency gain may come from the newer chip. Memory does not depend on the chip.",
+    "Answers are unchanged: on the same validation request fp32 and bf16 differ by at most 0.006 in any probability (urgent 0.858 vs 0.857, billing 0.773 vs 0.779).",
+    "Both pools had one run with a ~75 s outlier request, before and after the change; its cause is not yet known.",
+  ],
   metrics: [
-    { key: "p50", label: "p50 round trip", unit: "ms", digits: 0, lowerIsBetter: true, before: null, after: null,
+    { key: "p50", label: "p50 round trip", unit: "ms", digits: 0, lowerIsBetter: true, before: 7678, after: 3687,
       help: "Half of all requests finished faster than this." },
-    { key: "p90", label: "p90 round trip", unit: "ms", digits: 0, lowerIsBetter: true, before: null, after: null,
+    { key: "p90", label: "p90 round trip", unit: "ms", digits: 0, lowerIsBetter: true, before: 9508, after: 5109,
       help: "9 in 10 requests finished faster: what a busy workshop feels like." },
-    { key: "rss", label: "Model memory", unit: "GB", digits: 1, lowerIsBetter: true, before: null, after: null,
+    { key: "rss", label: "Model memory", unit: "GB", digits: 1, lowerIsBetter: true, before: 8.7, after: 4.0,
       help: "Memory the model process holds. Above the 4 GB baseline it is billed while in use." },
-    { key: "cost", label: "Cost per 1k decisions", unit: "$", digits: 4, prefix: true, lowerIsBetter: true, before: null, after: null,
+    { key: "cost", label: "Cost per 1k decisions", unit: "$", digits: 3, prefix: true, lowerIsBetter: true, before: 0.629, after: 0.202,
       help: "Estimated AWS compute cost to answer 1,000 requests." },
   ] as Metric[],
 };
@@ -113,7 +118,7 @@ export const review = {
       title: "No alarms or notifications anywhere",
       what: "Errors, throttles and failed launches only reached the logs. Nobody was told when the endpoint broke.",
       fix: "SNS topic plus CloudWatch alarms (errors, throttles, 5xx, launch failures, p90) in router.yaml." },
-    { id: "H4", severity: "High", pillar: "Performance Efficiency", status: "in-progress", bps: ["PERF02-BP03", "SUS03-BP01", "SUS03-BP03", "SUS02-BP03"],
+    { id: "H4", severity: "High", pillar: "Performance Efficiency", status: "fixed", bps: ["PERF02-BP03", "SUS03-BP01", "SUS03-BP03", "SUS02-BP03"],
       title: "Model served in fp32 (~9 GB) on a 4 GB baseline",
       what: "The model was kept in 32-bit floats, twice the memory of its bf16 weights, on Graviton CPUs that support bf16.",
       fix: "Serve in bf16 and measure latency, memory and cost per 1k decisions before and after." },
@@ -142,7 +147,7 @@ export const review = {
     { id: "M15", severity: "Medium", pillar: "Operational Excellence", status: "open", bps: ["OPS01-BP01", "OPS02-BP02", "REL06-BP01", "PERF05-BP01"], title: "No metrics, dashboard or canary", fix: "EMF metrics, CloudWatch dashboard, Synthetics canary." },
     { id: "M16", severity: "Medium", pillar: "Performance Efficiency", status: "open", bps: ["PERF01-BP01", "PERF01-BP03", "PERF01-BP04", "OPS02-BP01"], title: "No quantified performance targets", fix: "Write 2-3 measurable targets." },
     { id: "M17", severity: "Medium", pillar: "Operational Excellence", status: "open", bps: ["OPS04-BP01", "OPS04-BP02", "REL08-BP01"], title: "Router deploys hit all traffic at once, no rollback", fix: "Version, alias, smoke test and rollback command." },
-    { id: "M18", severity: "Medium", pillar: "Cost Optimization", status: "in-progress", bps: ["COST06-BP01"], title: "Cost model covered MicroVM compute only", fix: "Cost per 1k decisions now printed by loadtest." },
+    { id: "M18", severity: "Medium", pillar: "Cost Optimization", status: "fixed", bps: ["COST06-BP01"], title: "Cost model covered MicroVM compute only", fix: "Cost per 1k decisions now printed by loadtest." },
   ] as Finding[],
 };
 

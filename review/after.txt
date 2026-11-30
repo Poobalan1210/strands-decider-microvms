@@ -1,0 +1,42 @@
+=== bf16 run 1 2026-11-30T07:35:10Z image v4.0 precision bf16
+warm-up request: 77921 ms via microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982
+6 clients x 6 requests, each 3 questions
+  36/36 answered in 25.2 s, status counts {200: 36}
+  round trip p50 3713 ms, p90 7325 ms, max 8620 ms
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982: 20 requests, first one sent at +0.2 s
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15: 16 requests, first one sent at +5.1 s
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15: precision bf16 torso torch.bfloat16 rss 4.01 GB, cpu Neoverse V2 (Graviton4), threads 8 (launched during the test)
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982: precision bf16 torso torch.bfloat16 rss 4.03 GB, cpu Neoverse V2 (Graviton4), threads 8
+  estimated cost $0.006086 (MicroVM baseline 0.003525, above-baseline vCPU 0.002096, above-baseline memory 0.000004, router 0.000461)
+  estimated cost per 1k decisions: $0.1690  (36 decisions, 25.2 s wall)
+URL: https://<router-url-id>.lambda-url.ap-south-1.on.aws/
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982  base  RUNNING    in flight 0  age 0m36s  last request 0m06s ago
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15  burst RUNNING    in flight 0  age 0m27s  last request 0m05s ago
+=== bf16 run 2 2026-11-30T07:36:57Z image v4.0 precision bf16
+warm-up request: 1387 ms via microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982
+6 clients x 6 requests, each 3 questions
+  36/36 answered in 22.9 s, status counts {200: 36}
+  round trip p50 3687 ms, p90 3854 ms, max 5024 ms
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982: 18 requests, first one sent at +0.2 s
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15: 18 requests, first one sent at +0.2 s
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15: precision bf16 torso torch.bfloat16 rss 4.12 GB, cpu Neoverse V2 (Graviton4), threads 8
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982: precision bf16 torso torch.bfloat16 rss 4.05 GB, cpu Neoverse V2 (Graviton4), threads 8
+  estimated cost $0.007277 (MicroVM baseline 0.003211, above-baseline vCPU 0.003624, above-baseline memory 0.000014, router 0.000428)
+  estimated cost per 1k decisions: $0.2021  (36 decisions, 22.9 s wall)
+URL: https://<router-url-id>.lambda-url.ap-south-1.on.aws/
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982  base  RUNNING    in flight 0  age 1m03s  last request 0m04s ago
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15  burst RUNNING    in flight 0  age 0m54s  last request 0m05s ago
+=== bf16 run 3 2026-11-30T07:37:24Z image v4.0 precision bf16
+warm-up request: 1472 ms via microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982
+6 clients x 6 requests, each 3 questions
+  36/36 answered in 80.8 s, status counts {200: 36}
+  round trip p50 2422 ms, p90 5109 ms, max 74548 ms
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982: 23 requests, first one sent at +0.2 s
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15: 13 requests, first one sent at +0.2 s
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15: precision bf16 torso torch.bfloat16 rss 3.78 GB, cpu Neoverse V2 (Graviton4), threads 8
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982: precision bf16 torso torch.bfloat16 rss 3.85 GB, cpu Neoverse V2 (Graviton4), threads 8
+  estimated cost $0.012205 (MicroVM baseline 0.011319, above-baseline vCPU 0.000000, above-baseline memory 0.000000, router 0.000886)
+  estimated cost per 1k decisions: $0.3390  (36 decisions, 80.8 s wall)
+URL: https://<router-url-id>.lambda-url.ap-south-1.on.aws/
+  microvm-85c592e8-2b71-34ef-8e8c-27cf8b81c982  base  RUNNING    in flight 0  age 2m28s  last request 0m02s ago
+  microvm-35c63480-6149-36bd-9759-ef2762fd4c15  burst RUNNING    in flight 0  age 2m19s  last request 0m07s ago

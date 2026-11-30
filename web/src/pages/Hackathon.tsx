@@ -204,6 +204,12 @@ export default function Hackathon() {
             <Card subtitle={results.method} action={<Badge tone={measured ? "good" : "warn"}>{measured ? <><CheckCircle2 size={12} />Measured</> : "Measurement in progress"}</Badge>}>
               {!measured && <div className="mb-2"><Callout tone="warn">Only measured values are shown here; they are added after the fp32 and bf16 load tests run.</Callout></div>}
               {results.metrics.map((m) => <MetricRow key={m.key} m={m} />)}
+              {measured && results.caveats.length > 0 && (
+                <div className="mt-4 rounded-xl bg-slate-50 p-4 dark:bg-ink-800/60">
+                  <div className="mb-2 text-xs font-semibold uppercase tracking-wide muted">Read this before quoting the numbers</div>
+                  <ul className="list-disc space-y-1.5 pl-5 text-sm muted">{results.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
+                </div>
+              )}
             </Card>
             <Card className="mt-6" title="Findings: first review vs re-run" subtitle="From review/before.md and review/after.md.">
               <div className="h-[240px]">
