@@ -1,5 +1,7 @@
 # Strands Decider on AWS Lambda MicroVMs
 
+**Website:** https://d3icqfxjp9q43w.cloudfront.net/ (the app, its docs and the full Well-Architected Review story)
+
 A free, shared decision model for community builders (AWS User Group Madurai). You send a piece of text and a few typed questions, and you get calibrated answers back:
 
 ```
@@ -76,6 +78,7 @@ python scripts/mvm.py router --alert-email you@example.com
 python scripts/mvm.py keys add my-app               # prints a new API key once
 python scripts/mvm.py loadtest --key KEY            # p50/p90, memory, cost per 1k decisions
 python scripts/mvm.py fairness                      # noisy-neighbour test (two keys)
+python scripts/mvm.py site                          # website on S3 + CloudFront
 ```
 
 ## Tests and CI
@@ -85,7 +88,7 @@ python -m unittest discover router/tests     # self-healing and per-key limit (1
 python -m unittest discover microvm/tests    # MicroVM /health and stuck detection (6 tests; needs fastapi, httpx)
 ```
 
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these tests, `cfn-lint` on the template and the website build on every push. [`pages.yml`](.github/workflows/pages.yml) publishes the website to GitHub Pages.
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these tests, `cfn-lint` on both templates and the website build on every push. `python scripts/mvm.py site` publishes the website to a private S3 bucket behind CloudFront ([`infra/site.yaml`](infra/site.yaml)).
 
 ## Layout
 
@@ -94,6 +97,7 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the
 | `microvm/` | MicroVM image: the model server (`app.py`) and its `Dockerfile` |
 | `router/` | Router Lambda: auth, per-key limit, load balancing, autoscaling, self-healing |
 | `infra/router.yaml` | CloudFormation: router, URL, pool table, schedule, alarms |
+| `infra/site.yaml` | CloudFormation: website bucket (private) and CloudFront |
 | `scripts/mvm.py` | Deploy, keys, pool, load test, fairness test, cost estimate |
 | `client/` | Small Python client |
 | `web/` | Website: app docs and playground, plus the Well-Architected Review story |

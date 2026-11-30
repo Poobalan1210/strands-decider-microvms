@@ -729,11 +729,11 @@ def upload(ctx: Ctx, key: str, data: bytes) -> None:
         say(f"uploaded s3://{ctx.bucket}/{key} ({len(data) / 1e6:.1f} MB)")
 
 
-def wait_for_stack(ctx: Ctx, started: float) -> None:
+def wait_for_stack(ctx: Ctx, started: float, stack: str = STACK_NAME) -> None:
     seen: set[str] = set()
     while True:
-        status = ctx.cfn.describe_stacks(StackName=STACK_NAME)["Stacks"][0]["StackStatus"]
-        for event in ctx.cfn.describe_stack_events(StackName=STACK_NAME)["StackEvents"]:
+        status = ctx.cfn.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"]
+        for event in ctx.cfn.describe_stack_events(StackName=stack)["StackEvents"]:
             if event["EventId"] in seen or event["Timestamp"].timestamp() < started - 5:
                 continue
             seen.add(event["EventId"])
@@ -812,6 +812,49 @@ def cmd_router(ctx: Ctx, args: argparse.Namespace) -> None:
     )
     say(f"\nURL: {outputs['Url']}")
     say("next: python scripts/mvm.py keys add <label>")
+
+
+SITE_STACK = "strands-decider-site"
+CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
+                 ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon"}
+
+
+def cmd_site(ctx: Ctx, args: argparse.Namespace) -> None:
+    """Build web/ and publish it to a private S3 bucket behind CloudFront (infra/site.yaml)."""
+    dist = ROOT / "web" / "dist"
+    if not args.no_build:
+        subprocess.run(["npm", "--prefix", str(ROOT / "web"), "run", "build"], check=True)
+    request = {"StackName": SITE_STACK, "TemplateBody": (ROOT / "infra" / "site.yaml").read_text(),
+               "Tags": [{"Key": k, "Value": v} for k, v in TAGS.items()]}
+    started = time.time()
+    try:
+        ctx.cfn.describe_stacks(StackName=SITE_STACK)
+        try:
+            ctx.cfn.update_stack(**request)
+            say(f"updating stack {SITE_STACK}")
+            wait_for_stack(ctx, started, SITE_STACK)
+        except ClientError as exc:
+            if "No updates are to be performed" not in str(exc):
+                raise
+    except ClientError as exc:
+        if "does not exist" not in str(exc):
+            raise
+        say(f"creating stack {SITE_STACK} (CloudFront takes a few minutes)")
+        ctx.cfn.create_stack(**request)
+        wait_for_stack(ctx, started, SITE_STACK)
+    stack = ctx.cfn.describe_stacks(StackName=SITE_STACK)["Stacks"][0]
+    out = {o["OutputKey"]: o["OutputValue"] for o in stack["Outputs"]}
+    files = [p for p in dist.rglob("*") if p.is_file()]
+    for path in files:
+        key = path.relative_to(dist).as_posix()
+        cache = "no-cache" if key.endswith(".html") else "public, max-age=31536000, immutable"
+        ctx.s3.put_object(Bucket=out["BucketName"], Key=key, Body=path.read_bytes(),
+                          ContentType=CONTENT_TYPES.get(path.suffix, "application/octet-stream"), CacheControl=cache)
+    boto3.client("cloudfront").create_invalidation(
+        DistributionId=out["DistributionId"],
+        InvalidationBatch={"Paths": {"Quantity": 1, "Items": ["/*"]}, "CallerReference": str(time.time())},
+    )
+    say(f"uploaded {len(files)} files; site: {out['SiteUrl']}")
 
 
 def cmd_keys(ctx: Ctx, args: argparse.Namespace) -> None:
@@ -1054,6 +1097,10 @@ def main() -> None:
 
     p = sub.add_parser("pool", help="MicroVMs behind the shared URL")
     p.set_defaults(func=cmd_pool)
+
+    p = sub.add_parser("site", help="publish the website (web/) to S3 + CloudFront")
+    p.add_argument("--no-build", action="store_true", help="upload web/dist as it is")
+    p.set_defaults(func=cmd_site)
 
     p = sub.add_parser("fairness", help="noisy neighbour test: does one key starve another?")
     p.add_argument("--noisy-key", help="flooding key (default: $DECIDER_API_KEY)")

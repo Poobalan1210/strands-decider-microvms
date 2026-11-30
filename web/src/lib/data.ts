@@ -33,6 +33,7 @@ export const project = {
   region: "ap-south-1 (Mumbai)",
   model: "strands-decider-2B",
   repo: "https://github.com/Poobalan1210/strands-decider-microvms",
+  site: "https://d3icqfxjp9q43w.cloudfront.net/",
   defaultUrl: "",
 };
 
