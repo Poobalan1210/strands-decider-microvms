@@ -36,6 +36,34 @@ export const project = {
   defaultUrl: "",
 };
 
+// Everything the hackathon submission asks for, in one place.
+export const hackathon = {
+  name: "Let the Agent Review you",
+  host: "AWS Builder Center",
+  url: "https://builder.aws.com/build/hackathons/7a94862a-95ea-37c2-9644-710d158a1316",
+  videoUrl: "", // the ≤3 minute video, once uploaded
+  repoUrl: "",  // public GitHub repo, once pushed
+  agent: "Claude Code",
+  prompt: "Use the aws-well-architected-review skill from the Agent Toolkit to review this project (infra/router.yaml, router/, microvm/, scripts/mvm.py).",
+  recommendation: {
+    id: "PERF02-BP03",
+    title: "Configure and right-size compute resources",
+    finding: "H4 · High · Performance Efficiency",
+    quote: "Teams add instances to absorb high CPU load without profiling for avoidable software overhead.",
+  },
+  why: [
+    "It affects every request from every user, not one edge case.",
+    "It touches three pillars at once: performance, cost and sustainability.",
+    "It is measurable with the project's own load test: latency, memory and cost per 1,000 decisions.",
+    "It is a two-way door: one setting, reversible in one deploy.",
+  ],
+  changes: [
+    { file: "microvm/Dockerfile", what: "ENV DECIDER_PRECISION=bf16 (was fp32)" },
+    { file: "microvm/app.py", what: "Keeps the checkpoint's bf16 weights instead of upcasting them to fp32 on CPU; /info reports memory, CPU time and precision" },
+    { file: "scripts/mvm.py", what: "loadtest estimates cost per 1k decisions from Lambda MicroVM baseline-plus-consumption pricing" },
+  ],
+};
+
 export const results = {
   beforeLabel: "fp32",
   afterLabel: "bf16",

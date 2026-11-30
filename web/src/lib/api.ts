@@ -73,7 +73,7 @@ const HINTS: Record<number, string> = {
 
 export async function call<T = unknown>(path: string, body?: unknown): Promise<{ data: T; ms: number }> {
   const { url, key } = connection.get();
-  if (!url || !key) throw new ApiError("Connect first: add the endpoint URL and your API key on Get started.");
+  if (!url || !key) throw new ApiError("Connect first: add the endpoint URL and your API key on the Docs page.");
   const started = performance.now();
   let res: Response;
   try {

@@ -1,7 +1,38 @@
 import { useMemo, useState } from "react";
-import { Check, Clock, Copy, Eye, EyeOff, KeyRound, Lock, ShieldAlert } from "lucide-react";
+import { Check, ChevronDown, Clock, Copy, Eye, EyeOff, KeyRound, Lock, ShieldAlert } from "lucide-react";
 import { Badge, Card, PageHeader, cx } from "../components/ui";
 import { ApiError, call, connection, useConnection } from "../lib/api";
+
+const GLOSSARY: [string, string][] = [
+  ["Decision model", "Answers typed questions about a text with probabilities, instead of writing free text."],
+  ["Lambda MicroVM", "A small VM run by AWS Lambda. It starts from a snapshot with the model already in memory and suspends when idle."],
+  ["p50 / p90", "Latency percentiles. p50: half the requests were faster. p90: 9 in 10 were faster."],
+  ["fp32 / bf16", "Number formats for model weights: 4 bytes vs 2 bytes per number, so bf16 needs about half the memory."],
+  ["429", "“Too many requests”: the shared pool is busy. Retry after the seconds in the retry-after header."],
+];
+
+const FAQ: [string, string][] = [
+  ["Is it free?", "Yes, for community builders with a key. Please keep load tests short; the pool is shared."],
+  ["Where do I get a key?", "Ask the organizers. Keys are issued per person or app, so misuse can be traced and revoked."],
+  ["Why was my first request slow?", "The pool stops compute when idle. The first request resumes or launches a MicroVM; later ones are fast."],
+  ["What happens to my text?", "It is processed in memory and not stored or logged. Only status, timing and your key's label are logged."],
+];
+
+function Faq() {
+  const [open, setOpen] = useState<number | null>(0);
+  return (
+    <div className="divide-y divide-slate-100 dark:divide-ink-800">
+      {FAQ.map(([q, a], i) => (
+        <div key={q}>
+          <button className="flex w-full items-center justify-between gap-3 py-3 text-left text-sm font-semibold" onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}>
+            {q}<ChevronDown size={16} className={cx("shrink-0 transition", open === i && "rotate-180")} />
+          </button>
+          {open === i && <p className="pb-4 text-sm muted">{a}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const SAMPLE = {
   state: "Help! My payouts have been failing for 3 days!",
@@ -45,8 +76,8 @@ export default function GetStarted() {
 
   return (
     <div>
-      <PageHeader eyebrow="Get started" title="Connect and make your first call">
-        You need two things: the endpoint URL and your own API key. Ask the AWS User Group Madurai organizers for a key.
+      <PageHeader eyebrow="Docs" title="Connect and make your first call">
+        You need two things: the endpoint URL and your own API key. Ask the organizers for a key.
       </PageHeader>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -98,6 +129,15 @@ export default function GetStarted() {
         </Card>
         <Card title={<span className="flex items-center gap-2"><Clock size={18} className="text-amber-500" />First call can be slow</span>}>
           <p className="text-sm muted">If the pool was idle, a MicroVM resumes or launches first. After that, answers come back fast.</p>
+        </Card>
+      </div>
+
+      <div className="mt-12 grid gap-6 lg:grid-cols-2">
+        <Card title="FAQ"><Faq /></Card>
+        <Card title="Glossary">
+          <dl className="space-y-3">
+            {GLOSSARY.map(([t, d]) => <div key={t}><dt className="text-sm font-semibold">{t}</dt><dd className="mt-0.5 text-sm muted">{d}</dd></div>)}
+          </dl>
         </Card>
       </div>
     </div>

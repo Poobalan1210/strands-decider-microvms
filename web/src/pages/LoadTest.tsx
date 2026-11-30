@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { Clock, Gauge, Play, Timer, Users } from "lucide-react";
-import { Callout, Card, Empty, PageHeader, Stat } from "../components/ui";
+import { Callout, Card, Empty, Stat } from "../components/ui";
 import { ApiError, DEFAULT_QUESTIONS, decide } from "../lib/api";
 import { examples } from "../lib/data";
 
@@ -57,10 +57,7 @@ export default function LoadTest() {
 
   return (
     <div>
-      <PageHeader eyebrow="Load test" title="What happens when a whole room calls at once?">
-        Sends many requests at the same time from your browser, like a workshop where everyone presses “run” together.
-        It uses real capacity on the shared endpoint, so keep runs short.
-      </PageHeader>
+      <div className="mb-6"><Callout tone="warn">Sends many requests at once from your browser, like a workshop where everyone presses “run” together. It uses real capacity on the shared endpoint, so keep runs short.</Callout></div>
 
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <Card title="Run settings">

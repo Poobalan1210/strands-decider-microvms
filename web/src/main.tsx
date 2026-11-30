@@ -4,12 +4,9 @@ import { HashRouter, Route, Routes } from "react-router-dom";
 import "./index.css";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
-import GetStarted from "./pages/GetStarted";
+import Docs from "./pages/Docs";
 import Playground from "./pages/Playground";
-import LoadTest from "./pages/LoadTest";
-import Results from "./pages/Results";
-import Review from "./pages/Review";
-import Help from "./pages/Help";
+import Hackathon from "./pages/Hackathon";
 
 // HashRouter so the static build works on any host without rewrite rules.
 ReactDOM.createRoot(document.getElementById("root")!).render(
@@ -18,12 +15,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <Layout>
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/start" element={<GetStarted />} />
+          <Route path="/docs" element={<Docs />} />
           <Route path="/playground" element={<Playground />} />
-          <Route path="/load-test" element={<LoadTest />} />
-          <Route path="/results" element={<Results />} />
-          <Route path="/review" element={<Review />} />
-          <Route path="/help" element={<Help />} />
+          <Route path="/hackathon" element={<Hackathon />} />
           <Route path="*" element={<Home />} />
         </Routes>
       </Layout>

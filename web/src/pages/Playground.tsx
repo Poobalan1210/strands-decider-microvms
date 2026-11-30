@@ -3,6 +3,7 @@ import { Braces, LayoutGrid, Plus, RotateCcw, Send, Trash2 } from "lucide-react"
 import { Badge, Bar, Callout, Card, Empty, PageHeader, cx } from "../components/ui";
 import { ApiError, decide, type Answer, type DecideResponse, type Question } from "../lib/api";
 import { examples } from "../lib/data";
+import LoadTest from "./LoadTest";
 
 type Draft = { name: string; type: Question["type"]; instructions: string; criteria: string };
 
@@ -77,6 +78,23 @@ function AnswerCard({ name, a, q }: { name: string; a: Answer; q?: Question }) {
 }
 
 export default function Playground() {
+  const [tab, setTab] = useState<"try" | "burst">("try");
+  return (
+    <div>
+      <PageHeader eyebrow="Playground" title="Try the model">
+        Ask questions about any text, or see how the shared endpoint behaves when many people call it at once. Nothing you type here is stored.
+      </PageHeader>
+      <div className="mb-6 inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-ink-700 dark:bg-ink-900">
+        {([["try", "Ask a question"], ["burst", "Burst test"]] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)} className={cx("rounded-lg px-4 py-1.5 text-sm font-medium", tab === k ? "bg-brand-600 text-white" : "muted hover:text-slate-900 dark:hover:text-white")}>{l}</button>
+        ))}
+      </div>
+      {tab === "try" ? <Ask /> : <LoadTest />}
+    </div>
+  );
+}
+
+function Ask() {
   const [state, setState] = useState(examples[0]);
   const [drafts, setDrafts] = useState<Draft[]>(DEFAULTS);
   const [busy, setBusy] = useState(false);
@@ -100,10 +118,6 @@ export default function Playground() {
 
   return (
     <div>
-      <PageHeader eyebrow="Playground" title="Ask the model about any text">
-        Write or pick a text, edit the questions, and see every answer with its probability. Nothing you type here is stored.
-      </PageHeader>
-
       <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
         <Card title="Input">
           <label className="label" htmlFor="state">Text to judge</label>
@@ -153,7 +167,7 @@ export default function Playground() {
                   <button onClick={() => setView("json")} className={cx("rounded-md px-2 py-1", view === "json" && "bg-slate-100 dark:bg-ink-700")} aria-label="JSON"><Braces size={15} /></button>
                 </div>
               }>
-          {!res ? <Empty>Answers appear here. Connect on Get started first, then press “Ask the model”.</Empty>
+          {!res ? <Empty>Answers appear here. Connect on the Docs page first, then press “Ask the model”.</Empty>
             : view === "json" ? <pre className="code max-h-[560px]">{JSON.stringify(res.data, null, 2)}</pre>
             : <div className="space-y-3">{Object.entries(res.data.answers).map(([n, a]) => <AnswerCard key={n} name={n} a={a} q={res.qs[n]} />)}</div>}
         </Card>
