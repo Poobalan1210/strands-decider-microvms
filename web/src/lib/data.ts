@@ -82,8 +82,10 @@ export const chosen = {
       text: "After 3 to 5 idle minutes the process's memory fell from 3.5 GB to 1-2 GB, and the next request took 15-19 s instead of 2 s. The one after it was normal again." },
     { title: "The cause in the code",
       text: "In bf16 the checkpoint's dtype already matches, so the weights stay memory-mapped from the files on disk. The kernel can drop those pages when idle and must read them back. In fp32 the upcast had made private copies as a side effect." },
-    { title: "The fix, being verified",
-      text: "Image v7 copies the weights into private memory at load. On a test MicroVM memory now holds at 4.6 GB and a 5-minute gap costs 2.5 s instead of 15.4 s. One 3-minute gap was still slow (15.4 s) with memory intact, so a second cause is still being measured; the pool stays pinned to the checked image (v6) until then." },
+    { title: "The fix, now live",
+      text: "Images v7 and v8 copy the weights into private memory at load. Memory now holds at 4.6 GB through every idle gap, and most first requests after idle take about 2 s instead of 15-19 s. The pool runs v8, moved there only after its answers and idle behaviour were checked." },
+    { title: "What is still open",
+      text: "About 1 in 7 first requests after idle is still slow (8-18 s). New counters show it waits on disk (iowait 20 s, steal 0) while doing the same CPU work, so it is slow reads, likely of library code dropped while idle. Not yet fixed." },
   ],
 };
 

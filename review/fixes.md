@@ -193,3 +193,29 @@ Finding IDs here are review 2's. Deployed with `python scripts/mvm.py router`; t
 
 - The weights now stay resident. RSS holds at about 4.6 GB, where v6 fell to 1.07 GB, and the 300 s case went from 15.4 s to 2.5 s.
 - The 180 s case was still slow with RSS unchanged. About 400 major faults (roughly 1.6 MB) cannot explain 15 s, so **a second cause remains, unverified**. Next check: whether the platform reclaims guest memory below the guest's view (host-side), or throttles CPU after idle. Compare `cpu_seconds` against wall time during a slow request, and repeat each gap several times.
+
+### v7 and v8 on test MicroVMs (Graviton4), and the pool moved to v8
+Repeated idle gaps of 90-300 s, first request after each gap. Columns: wall time, then process CPU seconds, major faults, steal and iowait during that request.
+
+| Image | Slow first requests | Fast ones | CPU s per request | Answers vs v5 |
+|---|---|---|---|---|
+| v7 | 2 of 7 (8.2 s, 15.1 s) | 1.6-3.1 s | 11.6-11.9 (same when slow) | max diff 0.0009 |
+| v8 | 1 of 7 (18.3 s) | 1.7-2.4 s | 11.6-11.8 (same when slow) | max diff 0.0009 |
+
+- **Memory:** it held at 4.6 GB anonymous on both images, through every gap.
+- **The one slow v8 request:**
+  - iowait was **20.3 s**, against 0-1.1 s for the fast ones;
+  - steal was **0.0 s** throughout;
+  - major faults were 380, against 331-398 for the fast ones.
+
+  So the remaining slowness is waiting on disk reads, not CPU work and not the host taking CPU time away. The page-in count was the same, but each read was slow. **Likely, unverified:** library pages (torch, Python), dropped while idle and read back from a slow snapshot disk.
+- **v8 page-cache drop:** the build log shows "dropped 4.4 GB of weight files from the page cache: 0.87 -> 0.04 GB cached". The snapshot is still 7.3-7.4 GB (v6: 4.4-4.8 GB). It apparently counts every page touched during load, not just what is in use at the end.
+- **Pool moved to v8:**
+  - `mvm.py router --image-version 8.0`;
+  - the suspended v6 pool MicroVM (no traffic for 4 h) was stopped;
+  - the router launched `microvm-1270c7ae`. GetMicrovm: image 8.0, HTTP_INGRESS. /info: RSS 4.65 GB.
+- **Load test** (`--clients 2 --requests 12`): 24/24, p50 3,379 ms, **p90 3,500 ms (PASS)**, max 36,883 ms (the first request after launch), **$0.353 per 1k (FAIL)**, exit 1.
+- **Possible regression from torch 2.13, unverified:**
+  - On Graviton4, single requests through the router took about 1.1-1.3 s on v5 (torch 2.7.1, router log 13:12-13:13);
+  - v6-v8 (torch 2.13) show 1.5-1.7 s of model time.
+  - These are different MicroVMs and runs, not a controlled A/B. **Next check:** v5 and v8 test MicroVMs on the same chip, with the same request.

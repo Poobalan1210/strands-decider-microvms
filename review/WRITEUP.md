@@ -97,9 +97,9 @@ Memory was leaving the process while it sat idle, and the next request paid to b
 
 The fix is to copy the weights into private memory once at load. On a new image, memory now holds at 4.6 GB through every idle gap. Five of seven first requests after idle took 1.6–3.1 s, where the old image took 15–19 s after 3 to 5 idle minutes.
 
-Two were still slow (8.2 s and 15.1 s). CPU time was the same as for fast requests, so the process was waiting, not working. I added steal and iowait counters to find out what it waits on, and that investigation is still open.
+Two were still slow (8.2 s and 15.1 s), with the same CPU time as fast requests, so the process was waiting, not working. New steal and iowait counters on the next image showed what it waits on: a slow request had 20 s of iowait and zero steal. The host wasn't holding it back; it was slow disk reads, likely of library code dropped while idle. That one is still open.
 
-I also stopped new images from going live on their own: the pool is pinned to the version I have checked, and the pin moves only after the answers and the idle test pass.
+I also stopped new images from going live on their own. The pool is pinned to a checked version, and the pin moves only after the answers and the idle test pass. It now runs the fixed image.
 
 ## Running the skill again
 
