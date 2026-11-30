@@ -21,7 +21,7 @@ FONT = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 4
 # (narration, images). Each scene's images share its narration time; captions follow the sentences.
 SCENES = [
     ("Last week, my model took up to nine and a half seconds to answer a question. I thought that was just what AI costs. "
-     "Then I asked an AI agent to review my build, and it told me I was wrong.", ["POSTER"]),
+     "Then I ran a Well-Architected review on my build, and it showed me I was wrong.", ["POSTER"]),
     ("Strands Decider models had no hosted provider. To use one, you had to run the model yourself. So I built one. "
      "Developers send it a support message or a review, ask typed questions, and get calibrated answers back, "
      "from a small pool of AWS Lambda MicroVMs.", ["c_home", "s01_arch"]),

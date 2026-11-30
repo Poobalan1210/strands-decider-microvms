@@ -2,10 +2,10 @@
 
 Narrated by Amazon Polly (voice **Matthew**, generative engine), with a numbered chapter label and subtitles on every scene. It is built by [video/make_story.py](video/make_story.py) from the website captures and the evidence slides; see [video/README.md](video/README.md).
 
-The story of one fix (H4), found by the AWS Agent Toolkit Well-Architected Review skill: why Strands Decider exists (no hosted provider for its models), a live request, how the review found the issue, how big it was, the fix, how it helped, and the twist the fix exposed.
+The story of one fix (H4), found by a Well-Architected review with the AWS Agent Toolkit skill: why Strands Decider exists (no hosted provider for its models), a live request, how the review found the issue, how big it was, the fix, how it helped, and the twist the fix exposed.
 
 **1 · The problem** (on screen: the poster)
-> Last week, my model took up to nine and a half seconds to answer a question. I thought that was just what AI costs. Then I asked an AI agent to review my build, and it told me I was wrong.
+> Last week, my model took up to nine and a half seconds to answer a question. I thought that was just what AI costs. Then I ran a Well-Architected review on my build, and it showed me I was wrong.
 
 **2 · What I built** (on screen: `c_home`, `s01_arch`)
 > Strands Decider models had no hosted provider. To use one, you had to run the model yourself. So I built one. Developers send it a support message or a review, ask typed questions, and get calibrated answers back, from a small pool of AWS Lambda MicroVMs.
