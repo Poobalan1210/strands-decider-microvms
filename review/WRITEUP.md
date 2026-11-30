@@ -99,7 +99,18 @@ Digging further, I found the deeper failure: an evaluation can hang with **0% CP
 
 ## Running the skill again
 
-REVIEW2_PLACEHOLDER
+I ran the same skill a second time, on 2026-11-30, against the changed workload and the live framework: all 261 best-practice pages read again, 10 of 10 spot-checked pages matched, full report in [`review/after.md`](after.md) and evidence in [`aws-well-architected-review-ledger/`](../aws-well-architected-review-ledger/).
+
+| Workload pillars (216 BPs) | Review 1 | Review 2 |
+|---|---|---|
+| High-risk gaps | 9 | **1** |
+| Implemented | 44 | **56** |
+| Cannot Determine | 29 | **8** |
+| High findings | 6 | **1** |
+
+Pillar scores moved up where the fixes landed: Operational Excellence 2 to 3, Performance Efficiency 3 to 4, Sustainability 3 to 4. Security, Reliability and Cost stayed at 3, 3 and 4, and overall maturity stayed at 3.
+
+The one High that is left is the one I did not fix: I still deploy with a long-lived administrator IAM key. This time the skill also read account-level evidence, and it found that the same user has no MFA. That is the first thing I will fix. The review also found Medium gaps I had not thought about, such as running the workload in the organization's management account and having no CloudTrail trail. I am leaving them in the report rather than hiding them.
 
 ## Who benefits
 

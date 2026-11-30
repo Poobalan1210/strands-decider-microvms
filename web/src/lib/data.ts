@@ -103,21 +103,22 @@ export const review = {
   totals: { implemented: 44, partial: 99, notImplemented: 27, notApplicable: 17, cannotDetermine: 29 },
   severity: {
     before: { Critical: 0, High: 6, Medium: 18, Low: 16 } as Record<Severity, number>,
-    after: null as Record<Severity, number> | null, // from review/after.md once the skill is re-run
+    after: { Critical: 0, High: 1, Medium: 15, Low: 16 } as Record<Severity, number> | null, // review/after.md findings; the one High is review-1 H1 (admin IAM credentials), still open
   },
   // Second run of the skill (review/after.md). Null until it has run.
   rerun: {
-    date: null as string | null,
-    maturity: null as number | null,
-    totals: null as { implemented: number; partial: number; notImplemented: number; notApplicable: number; cannotDetermine: number } | null,
+    date: "2026-11-30" as string | null,
+    maturity: 3 as number | null,
+    // Workload pillars only (216 BPs), same basis as `totals` above. Gap risk rows: High 9 -> 1.
+    totals: { implemented: 56, partial: 115, notImplemented: 28, notApplicable: 9, cannotDetermine: 8 } as { implemented: number; partial: number; notImplemented: number; notApplicable: number; cannotDetermine: number } | null,
   },
   pillars: [
-    { name: "Operational Excellence", short: "OPS", score: 2, scoreAfter: null as number | null, strength: "All operations scripted in one CLI", gap: "No alarms, no version control or pipeline, no KPIs" },
-    { name: "Security", short: "SEC", score: 3, scoreAfter: null as number | null, strength: "Managed stack, scoped roles, hashed keys, encryption by default", gap: "Long-term admin keys for deploys; keys never expire; no WAF" },
-    { name: "Reliability", short: "REL", score: 3, scoreAfter: null as number | null, strength: "Stateless router, self-healing pool, conditional writes", gap: "No backup of the key table, no alarms, no per-key throttle" },
-    { name: "Performance Efficiency", short: "PERF", score: 3, scoreAfter: null as number | null, strength: "Snapshot warm start, caching, Graviton", gap: "fp32 model on a 4 GB baseline; no performance KPIs" },
-    { name: "Cost Optimization", short: "COST", score: 4, scoreAfter: null as number | null, strength: "Pay-per-use everywhere, idle suspend, Graviton", gap: "Cost model covered MicroVM compute only" },
-    { name: "Sustainability", short: "SUS", score: 3, scoreAfter: null as number | null, strength: "Graviton, idle suspend, weights next to compute", gap: "fp32 precision, no resource-per-decision metric" },
+    { name: "Operational Excellence", short: "OPS", score: 2, scoreAfter: 3 as number | null, strength: "All operations scripted in one CLI", gap: "No alarms, no version control or pipeline, no KPIs" },
+    { name: "Security", short: "SEC", score: 3, scoreAfter: 3 as number | null, strength: "Managed stack, scoped roles, hashed keys, encryption by default", gap: "Long-term admin keys for deploys; keys never expire; no WAF" },
+    { name: "Reliability", short: "REL", score: 3, scoreAfter: 3 as number | null, strength: "Stateless router, self-healing pool, conditional writes", gap: "No backup of the key table, no alarms, no per-key throttle" },
+    { name: "Performance Efficiency", short: "PERF", score: 3, scoreAfter: 4 as number | null, strength: "Snapshot warm start, caching, Graviton", gap: "fp32 model on a 4 GB baseline; no performance KPIs" },
+    { name: "Cost Optimization", short: "COST", score: 4, scoreAfter: 4 as number | null, strength: "Pay-per-use everywhere, idle suspend, Graviton", gap: "Cost model covered MicroVM compute only" },
+    { name: "Sustainability", short: "SUS", score: 3, scoreAfter: 4 as number | null, strength: "Graviton, idle suspend, weights next to compute", gap: "fp32 precision, no resource-per-decision metric" },
   ],
   // What we changed because of the review, tied to findings.
   changes: [

@@ -77,3 +77,8 @@ The pool's only MicroVM, `microvm-85c592e8`, was RUNNING on image 4.0. `/info` a
 
 ### Root cause
 **Unverified.** The MicroVM log stream has no lines after the 07:36 launch, and `/info` showed resident memory down to 1.6 GB from a 4.5 GB peak. That fits weights that were paged out during suspend, but it is not proof. The fix handles the symptom whatever the cause.
+
+### Image v5 in-process health check, verified 2026-11-30
+- The MicroVM now answers `/health` itself (microvm/app.py:287-296) instead of passing it to the upstream app, whose thread pool a hung evaluation can exhaust. It returns 503 `{"status": "stuck"}` when the engine has been busy for more than `STUCK_SECONDS` (60 s); a watchdog logs the stuck thread's stack.
+- Live check through the router with a caller key: `GET /health` returned **200 `{"status": "ok", "model": "strands-decider-2B-qwen3.5-v1-2610"}` in 1.6 s**. The pool was rolled to image v5 before this check; that the live MicroVM is v5 is from the deploy, not from this response alone.
+- The stuck path (503 after 60 s busy) is covered by `microvm/tests/test_health.py`, which passes in CI (run 46402088227). It has not been triggered live, because no hang has occurred since the deploy.

@@ -28,6 +28,8 @@ The review ran in Claude Code with the prompt *"Use the aws-well-architected-rev
 
 How each fix was checked, step by step: [`review/fixes.md`](review/fixes.md). Raw load-test output: [`review/baseline.txt`](review/baseline.txt) (fp32) and [`review/after.txt`](review/after.txt) (bf16).
 
+**Review 2.** We ran the same skill again on 2026-11-30, after the fixes. It read all 261 pages again and 10 of 10 spot-checked pages matched. Across the six workload pillars (216 practices), High-risk gaps went from **9 to 1** and Implemented went from **44 to 56**. Cannot Determine went from 29 to 8, because more practices could be judged from evidence. High findings went from **6 to 1**. Pillar scores rose for Operational Excellence (2 → 3), Performance Efficiency (3 → 4) and Sustainability (3 → 4); overall maturity stayed at 3. The remaining High is the one we have not fixed yet: deploys still use a long-lived administrator IAM key. Report: [`review/after.md`](review/after.md); evidence ledger: [`aws-well-architected-review-ledger/`](aws-well-architected-review-ledger/).
+
 **Caveats, stated up front:**
 - The fp32 pool ran on Graviton3 and Graviton4; the bf16 pool ran on Graviton4 only, so part of the latency gain may come from the chip. The memory saving does not depend on the chip.
 - Costs are estimates from public Lambda MicroVM pricing.

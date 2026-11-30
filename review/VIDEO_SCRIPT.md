@@ -24,7 +24,7 @@ Say the caveat on screen: "fp32 ran on Graviton3 and 4, bf16 on Graviton4 only."
 > "I also fixed the backups and added the alarms the review asked for. Two hours later the endpoint went down: the MicroVM said RUNNING, but the model was dead. The new alarms caught it. That was the review's finding M11, so I built self-healing: the router probes health, replaces the dead MicroVM, and the request that found it still got its answer, in 13 seconds."
 
 **2:35–2:55 · Fairness and the re-run** (`review/fairness.txt`; the Findings page severity chart, review 1 versus review 2)
-> "And one noisy key can no longer starve the rest: the quiet user's latency dropped from five seconds to one and a half. I ran the skill again on the result: High findings went from six to [N]."
+> "And one noisy key can no longer starve the rest: the quiet user's latency dropped from five seconds to one and a half. I ran the skill again on the result: High findings went from six to one, and the one left is my own admin key, which is next."
 
 **2:55–3:00 · Close** (the Review page with the GitHub link)
 > "Faster, cheaper, and it heals itself. Code and the full review are on GitHub."
