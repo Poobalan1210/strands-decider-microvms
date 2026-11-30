@@ -1,4 +1,4 @@
-# The review said my model was too big. It was also right about the outage I didn't know I had.
+# The review said my model was too big. Shrinking it exposed a bug I would never have found.
 
 **Strands Decider on AWS Lambda MicroVMs, reviewed by the Agent Toolkit Well-Architected Review skill**
 
@@ -6,50 +6,51 @@ Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https
 
 ## What I built
 
-Strands Decider is a free, shared decision model for the builders in my community, AWS User Group Madurai. Your app sends a piece of text, such as a support message, a review or a form answer, along with typed questions. It gets back calibrated answers:
+Strands Decider is a shared decision model for community builders. Your app sends a piece of text, such as a support message, a review or a form answer, along with typed questions. It gets back calibrated answers:
 
 ```
 "Help! My payouts have been failing for 3 days!"
-  → is_urgent: yes (0.86) · team: billing (0.67) · frustration: frustrated
+  → is_urgent: yes (0.86) · team: billing (0.78) · frustration: frustrated
 ```
 
-Hosting a 2B-parameter model is the part most community builders cannot do, so I host it once for everyone:
+Hosting a 2B-parameter model is the part most builders cannot do, so I host it once for everyone:
 
 - One HTTPS URL with API keys.
 - A router Lambda that checks the key and picks a MicroVM.
 - A small pool of **AWS Lambda MicroVMs** on Graviton. Each one starts from a snapshot with the model already loaded, and suspends when idle.
 
-I built it in a weekend, and it worked. I thought it was solid.
+I built it in a weekend. It worked, and I thought it was solid.
 
 ## Running the skill
 
 In Claude Code I used this prompt: *"Use the aws-well-architected-review skill from the Agent Toolkit to review this project (infra/router.yaml, router/, microvm/, scripts/mvm.py)"*. I ran it in full mode.
 
-The skill pulled the live framework index and **read all 261 best-practice pages**. That covers the six pillars plus Cloud Foundations. It judged each page against my code with file and line evidence, and wrote a ledger with one row per best practice. Each row has verbatim opening and closing quotes as proof the page was read. A spot-check re-read 10 of the 10 sampled pages and every row matched.
+The skill pulled the live framework index and **read all 261 best-practice pages**: the six pillars plus Cloud Foundations.
+- It judged each page against my code, citing file and line evidence.
+- It wrote a ledger with one row per best practice, each quoting the page's opening and closing words as proof it was read.
+- A spot-check re-read 10 sampled pages, and all 10 rows matched.
 
-**Result:** 0 Critical, 6 High, 18 Medium, 16 Low. Maturity 3 of 5. The summary gave credit first: *"The design is sound: serverless, self-healing, pay-per-use … The operating layer is missing."*
+**Result:** 0 Critical, 6 High, 18 Medium, 16 Low; maturity 3 of 5. The summary gave credit first: *"The design is sound: serverless, self-healing, pay-per-use … The operating layer is missing."*
 
-## The recommendation I chose: H4, "the model runs in fp32 on a 4 GB baseline; bf16 unused" (PERF02-BP03)
+## The recommendation I chose: H4, fp32 on a 4 GB baseline (PERF02-BP03)
 
-Most of the High findings were things I expected, such as alarms and backups. **H4 was the one I did not see coming.**
+Most of the High findings were things I half expected, such as alarms and backups. **H4 was the one I did not see coming.**
 
-- My model loads with no dtype, so it runs in fp32 and takes about **9 GB**.
-- A Lambda MicroVM's baseline is 4 GB. Memory above the baseline is billed separately while in use, and the MicroVM has to burst for every request.
-- The review noticed that my own `/info` endpoint already reported **bf16 support on the Graviton host**, and that the checkpoint ships in bf16.
+- My model loaded with no dtype, so it ran in fp32 and took about **9 GB**.
+- A Lambda MicroVM's baseline is 4 GB. Memory above the baseline is billed while in use, so every request burst past it.
+- The review spotted that my own `/info` endpoint already reported **bf16 support on the Graviton host**, and that the checkpoint ships in bf16.
 - It quoted the anti-pattern *"Implementing unnecessarily high precision for all operations regardless of user needs"* (SUS02-BP03).
 
 **Why I chose it:**
-1. **It hits the people the service is for.** Latency is what a workshop room full of builders feels, and cost per decision decides whether I can keep the service free.
-2. **It can be measured.** I already had a load test, so I added a cost-per-1k-decisions estimate from MicroVM baseline-plus-consumption pricing. That was finding M18.
-3. **It is a one-line idea with a real catch.** Setting a dtype was not enough. The upstream library *upcasts bf16 to fp32 on every CPU*, with a comment saying bf16 was slower on an Apple M3. That holds on a laptop. It does not hold on Graviton3 and Graviton4, which have native bf16 instructions.
+1. **It hits every user on every request.** Latency is what a room full of builders feels, and cost per decision decides whether I can keep the service free.
+2. **It can be measured.** I already had a load test, so I added an estimate of cost per 1,000 decisions from MicroVM baseline-plus-consumption pricing.
+3. **It looked like a one-line fix, with a catch.** Setting a dtype was not enough. The upstream library *upcasts bf16 to fp32 on every CPU*, with a comment saying bf16 was slower on an Apple M3. That may hold on a laptop. It does not hold on Graviton3 and Graviton4, which have native bf16 instructions.
 
 ## What I changed
 
-- **`microvm/app.py`:** when `DECIDER_PRECISION=bf16`, skip the upstream CPU upcast and keep the checkpoint's bf16 weights. The readout head stays fp32. `/info` now reports precision, the torso dtype, resident memory and CPU seconds.
+- **`microvm/app.py`:** when `DECIDER_PRECISION=bf16`, skip the upstream CPU upcast and keep the checkpoint's bf16 weights. The readout head stays fp32. `/info` now reports precision, memory and CPU time.
 - **`microvm/Dockerfile`:** `ENV DECIDER_PRECISION=bf16`.
-- **`scripts/mvm.py loadtest`:** reads memory and CPU time from each MicroVM before and after the test, and prints the estimated cost per 1k decisions.
-
-I rebuilt the image, and the pool rolled to the new version on its own.
+- **`scripts/mvm.py loadtest`:** reads memory and CPU time from each MicroVM before and after a run, and prints the estimated cost per 1,000 decisions.
 
 ## Before and after, measured
 
@@ -64,60 +65,80 @@ Each side is 3 runs of `mvm.py loadtest --clients 6 --requests 6` on the live en
 | Answers on the validation request | urgent 0.858, billing 0.773 | urgent 0.857, billing 0.779 | within 0.006 |
 
 **Caveats:**
-- The fp32 pool ran on Graviton3 and Graviton4; the bf16 pool ran on Graviton4 only, so part of the latency gain may be the chip. The memory saving does not depend on the chip.
-- Both pools had one ~75 s outlier request. More on that below.
+- The fp32 pool ran on Graviton3 and Graviton4, while the bf16 pool ran on Graviton4 only, so part of the latency gain may come from the chip. The memory saving does not depend on the chip.
 - The cost is an estimate from public pricing.
 
 ## The review kept paying off
 
-**H5: no backup of the API key table.** I added point-in-time recovery and Retain policies. I then restored the table to a new table and compared the two: 1/1 key and 2/2 items, identical hashes.
+- **H5, no backup of the API key table.** I turned on point-in-time recovery and Retain policies. Then I restored the table to a new one and compared them: 1 of 1 key and 2 of 2 items came back with identical hashes.
+- **H3, no alarms anywhere.** I added an SNS topic and 7 CloudWatch alarms.
+- **Two hours later, the endpoint went down for real.**
+  - A MicroVM said RUNNING, but the model did not answer.
+  - The new alarms went to ALARM on their own, at 09:26 UTC.
+  - This was exactly finding **M11**, *"health judged by MicroVM state"*.
+  - I built self-healing: the router probes `/health`, replaces a MicroVM that does not answer, and still answers the request. The request that found the dead MicroVM got a **200 in 13.6 s**.
+- **H2, one key could starve everyone.** Each key may now have 2 requests in flight. In a noisy-neighbour test, a quiet key's p90 went from **7.7–68 s to 3.0 s**.
+- **H6, no version control.** The project is now a public repo. CI runs 33 tests, cfn-lint, pip-audit, bandit and gitleaks on every push.
 
-**H3: no alarms anywhere.** I added an SNS topic with email, plus 7 CloudWatch alarms: 5xx, router exceptions, Lambda errors, throttles, failed MicroVM launches, lost MicroVMs, and a slow p90.
+## What the fix uncovered
 
-**Two hours later, the endpoint went down for real.**
-- The pool's MicroVM said RUNNING and its `/info` said "ready", but every model request hung.
-- The new alarms went to ALARM on their own, at 09:26:16 and 09:26:27 UTC.
-- This was exactly review finding **M11**: *"health judged by MicroVM state"*.
+Self-healing kept the service up, but it kept having to: 3 MicroVMs stopped answering in one day. Each time, the MicroVM's own log went quiet after launch, as if the process had frozen. So I measured it on a test MicroVM with nothing else touching it:
 
-**M11: self-healing.**
-- The router now probes the MicroVM's `/health`.
-- When it finds a MicroVM that is RUNNING but not answering, it terminates it and launches a fresh one from the snapshot.
-- **Deployed live, it healed the outage.** The request that found the dead MicroVM was answered **200 in 13.6 s**.
-- Before the fix, every request would have kept failing until that MicroVM retired near the end of its 8-hour lifetime, or until I noticed and terminated it by hand.
-
-Digging further, I found the deeper failure: an evaluation can hang with **0% CPU** while `/health` still says OK. So the MicroVM now answers `/health` itself and returns **503 "stuck"** once an evaluation has held the engine for 60 seconds. A watchdog logs the stuck thread's stack, so the next hang will show its root cause. I have not found that root cause yet, and I say so.
-
-**H2: one API key could starve everyone.** Each key may now have only 2 requests in flight; a third gets a polite 429. I ran a noisy-neighbour test: 8 clients flooding on key A, while key B sends one request at a time. The table shows key B's latency, two runs each:
-
-| Key B | No limit (before) | Limit 2 (after) |
+| Idle gap | Process memory before the next request | Next request (model time) |
 |---|---|---|
-| p50 | 5.3 s / 5.0 s | **1.4 s / 1.5 s** |
-| p90 | 7.7 s / 68 s | **3.0 s / 2.9 s** |
-| Requests refused | 2 got 429 because the pool was full | none |
+| 1 minute | 3.53 GB | 2.1 s |
+| 3 minutes | **2.26 GB** | **19.1 s** |
+| 5 minutes | **1.07 GB** | **15.4 s** |
 
-**H6: no version control or tests.** The project is now this public repo, with 21 offline tests, `cfn-lint`, and a website build in GitHub Actions on every push.
+Memory was leaving the process while it sat idle, and the next request paid to bring it back. That pointed to pages backed by files, and to the cause.
+- In bf16 the checkpoint's dtype already matches, so the loader hands back tensors that are still **memory-mapped from the safetensors files**.
+- The kernel may drop those pages when idle, and then every page has to be read back from the snapshot disk.
+- In fp32 the upcast had been making private copies of the weights as a side effect. My fix removed the copy along with the waste.
+
+The fix is to copy the weights into private memory once at load. On a new image, memory now holds at 4.6 GB through every idle gap. Five of seven first requests after idle took 1.6–3.1 s, where the old image took 15–19 s after 3 to 5 idle minutes.
+
+Two were still slow (8.2 s and 15.1 s). CPU time was the same as for fast requests, so the process was waiting, not working. I added steal and iowait counters to find out what it waits on, and that investigation is still open.
+
+I also stopped new images from going live on their own: the pool is pinned to the version I have checked, and the pin moves only after the answers and the idle test pass.
 
 ## Running the skill again
 
-I ran the same skill a second time, on 2026-11-30, against the changed workload and the live framework: all 261 best-practice pages read again, 10 of 10 spot-checked pages matched, full report in [`review/after.md`](after.md) and evidence in [`aws-well-architected-review-ledger/`](../aws-well-architected-review-ledger/).
+I ran the same skill again on the changed workload: all 261 pages read again, and 10 of 10 spot-checked pages matched.
 
 | Workload pillars (216 BPs) | Review 1 | Review 2 |
 |---|---|---|
 | High-risk gaps | 9 | **1** |
 | Implemented | 44 | **56** |
-| Cannot Determine | 29 | **8** |
 | High findings | 6 | **1** |
 
-Pillar scores moved up where the fixes landed: Operational Excellence 2 to 3, Performance Efficiency 3 to 4, Sustainability 3 to 4. Security, Reliability and Cost stayed at 3, 3 and 4, and overall maturity stayed at 3.
+Pillar scores rose where the fixes landed: Operational Excellence 2 → 3, Performance Efficiency 3 → 4, Sustainability 3 → 4. Overall maturity stayed at 3.
 
-The one High that is left is the one I did not fix: I still deploy with a long-lived administrator IAM key. This time the skill also read account-level evidence, and it found that the same user has no MFA. That is the first thing I will fix. The review also found Medium gaps I had not thought about, such as running the workload in the organization's management account and having no CloudTrail trail. I am leaving them in the report rather than hiding them.
+Then I worked on review 2's own findings:
+- **Load-test targets:** p90, cost and success-rate targets; the load test now fails when it misses one.
+- **API keys:** keys expire after 90 days, the router records when each was last used, and keys can be rotated.
+- **Playbooks:** a playbook for every alarm, linked from the alarm itself.
+- **Logs:** kept 30 days, with saved queries.
+- **Metrics:** a dashboard and tracing.
+- **Dependency scanning:** it found 20 known vulnerabilities in the image. I moved to torch 2.13; there are now 0, and answers are within 0.0009.
+
+**What is still open, in the open.**
+- The one High left is about my AWS account, not the code: I still deploy with a long-lived administrator key, without MFA.
+- Review 2 also found gaps I had never considered:
+  - the workload runs in the organization's management account;
+  - there is no CloudTrail trail;
+  - there is no WAF.
+- They are in the report and on the website rather than hidden.
 
 ## Who benefits
 
-- **The builders in my user group** get answers about twice as fast. One noisy app can no longer make them wait. An outage now heals itself instead of lasting hours.
-- **I can keep it free.** Cost per 1k decisions fell by two thirds, and the API key table can no longer be lost to one bad deploy.
-- **Anyone serving a model on CPU** can take the lesson: check what precision your library actually runs. A sensible default on a laptop can double your memory bill on Graviton.
+- **Builders using the endpoint** get answers about twice as fast. One noisy app can no longer make them wait, and a frozen MicroVM is replaced instead of failing for hours.
+- **I can keep it free.** Cost per 1,000 decisions fell by two thirds, and the API key table can no longer be lost to one bad deploy.
+- **Anyone serving a model on CPU** can take two lessons:
+  - check what precision your library actually runs at;
+  - check whether your weights are memory-mapped. A default that is fine on a laptop can double your memory bill, or quietly page your model out, on a MicroVM.
 
 ## What I learned
 
-The best finding was the one I did not expect, and its evidence came from my own `/info` endpoint. The second-best finding was the one I underrated: *"health judged by MicroVM state"* sounded theoretical until it took the service down, and the alarms the review asked for were the ones that caught it.
+The best finding was the one I did not expect, and its evidence came from my own `/info` endpoint. The second best was the one I underrated: *"health judged by MicroVM state"* sounded theoretical until it took the service down, and the alarms the review asked for were what caught it.
+
+The real lesson came after: a correct fix can change behaviour you never knew you depended on. The review told me where to look, and measuring before and after told me when to keep looking.

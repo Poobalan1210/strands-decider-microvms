@@ -1,34 +1,34 @@
-import { CheckCircle2, FileCode2, Quote } from "lucide-react";
+import { CheckCircle2, FileCode2, Quote, Search } from "lucide-react";
 import { Badge, Card, PageHeader } from "../components/ui";
 import { MetricRow } from "../components/Metric";
-import { hackathon, results } from "../lib/data";
+import { chosen, results } from "../lib/data";
 
 export default function ReviewFix() {
   const measured = results.metrics.some((m) => m.before != null && m.after != null);
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow={`${hackathon.recommendation.finding} · ${hackathon.recommendation.id}`} title="The fix: serve the model in bf16">
+      <PageHeader eyebrow={`${chosen.recommendation.finding} · ${chosen.recommendation.id}`} title="The fix: serve the model in bf16">
         The review's top performance finding, implemented and measured before and after with the same load test.
       </PageHeader>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="What the review found">
-          <div className="flex flex-wrap items-center gap-2"><Badge tone="bad">{hackathon.recommendation.finding}</Badge><code className="text-xs">{hackathon.recommendation.id}</code></div>
-          <h3 className="mt-3 text-lg font-semibold">{hackathon.recommendation.title}</h3>
+          <div className="flex flex-wrap items-center gap-2"><Badge tone="bad">{chosen.recommendation.finding}</Badge><code className="text-xs">{chosen.recommendation.id}</code></div>
+          <h3 className="mt-3 text-lg font-semibold">{chosen.recommendation.title}</h3>
           <p className="mt-2 text-sm muted">The 2B model was held in 32-bit floats (fp32), about 9 GB, on MicroVMs with a 4 GB billed baseline. Memory above the baseline is billed while in use, and Graviton3/4 support bf16 natively.</p>
-          <blockquote className="mt-4 flex gap-2 rounded-xl bg-slate-50 p-4 text-sm italic dark:bg-ink-800/60"><Quote size={16} className="shrink-0 text-slate-400" />“{hackathon.recommendation.quote}”</blockquote>
-          <p className="mt-1 text-xs muted">Anti-pattern quoted by the review from the {hackathon.recommendation.id} page.</p>
+          <blockquote className="mt-4 flex gap-2 rounded-xl bg-slate-50 p-4 text-sm italic dark:bg-ink-800/60"><Quote size={16} className="shrink-0 text-slate-400" />“{chosen.recommendation.quote}”</blockquote>
+          <p className="mt-1 text-xs muted">Anti-pattern quoted by the review from the {chosen.recommendation.id} page.</p>
         </Card>
         <Card title="Why we chose this one">
           <ul className="space-y-3 text-sm">
-            {hackathon.why.map((w) => <li key={w} className="flex gap-2"><CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-500" />{w}</li>)}
+            {chosen.why.map((w) => <li key={w} className="flex gap-2"><CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-500" />{w}</li>)}
           </ul>
         </Card>
       </div>
 
       <Card title="What we changed" subtitle="Measurements first, then the one-line fix.">
         <div className="space-y-3">
-          {hackathon.changes.map((c) => (
+          {chosen.changes.map((c) => (
             <div key={c.file} className="flex gap-3 text-sm"><FileCode2 size={17} className="mt-0.5 shrink-0 text-brand-500" /><div><code className="font-semibold">{c.file}</code><div className="muted">{c.what}</div></div></div>
           ))}
         </div>
@@ -44,6 +44,19 @@ export default function ReviewFix() {
             <ul className="list-disc space-y-1.5 pl-5 text-sm muted">{results.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
           </div>
         )}
+      </Card>
+
+      <Card title={<span className="flex items-center gap-2"><Search size={18} className="text-amber-500" />What the fix uncovered</span>}
+            subtitle="bf16 solved the memory problem and exposed a subtler one. Told as it happened; review/fixes.md has every measurement.">
+        <ol className="relative ml-2.5 space-y-5 border-l border-slate-200 pl-6 dark:border-ink-700">
+          {chosen.aftermath.map((a, i) => (
+            <li key={a.title} className="relative">
+              <span className="absolute -left-[35px] flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-[11px] font-bold text-ink-950">{i + 1}</span>
+              <div className="font-semibold">{a.title}</div>
+              <p className="mt-1 text-sm muted">{a.text}</p>
+            </li>
+          ))}
+        </ol>
       </Card>
     </div>
   );

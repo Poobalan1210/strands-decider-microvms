@@ -114,7 +114,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <footer className="border-t border-slate-200 dark:border-ink-800">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-xs muted sm:px-8">
-          <span className="flex items-center gap-2"><Logo size={18} />{project.name} · {project.audience} · {project.region}</span>
+          <span className="flex items-center gap-2"><Logo size={18} />{project.name} · {project.region}</span>
           <span>Community project on AWS Lambda MicroVMs, not an official AWS service.</span>
         </div>
       </footer>

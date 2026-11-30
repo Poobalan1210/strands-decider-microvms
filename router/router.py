@@ -43,6 +43,9 @@ TABLE = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
 MVM = boto3.client("lambda-microvms")
 
 IMAGE_ARN = os.environ["IMAGE_ARN"]
+# The image version new pool MicroVMs launch from. Empty means the latest, so a new build goes
+# live on the next launch; pinning lets a build be checked first (review 2 finding L5).
+IMAGE_VERSION = os.environ.get("IMAGE_VERSION", "")
 EXEC_ROLE_ARN = os.environ["EXEC_ROLE_ARN"]
 INGRESS_CONNECTOR_ARN = os.environ["INGRESS_CONNECTOR_ARN"]
 MICROVM_LOG_GROUP = os.environ["MICROVM_LOG_GROUP"]
@@ -75,7 +78,8 @@ ROUTES = {("POST", "/v1/systemone"), ("GET", "/health")}
 GONE = {"TERMINATING", "TERMINATED"}
 
 _tokens: dict[str, tuple[str, float]] = {}  # microvm id -> (token, expires at)
-_keys: dict[str, tuple[str, float]] = {}  # key hash -> (label, cached at)
+_keys: dict[str, tuple[str, int | None, float]] = {}  # key hash -> (label, expires at, cached at)
+KEY_CACHE_SECONDS = 300
 _polled: dict[str, float] = {}  # microvm id -> last GetMicrovm for a pending MicroVM
 
 
@@ -106,8 +110,14 @@ def respond(status: int, payload: Any, headers: dict[str, str] | None = None) ->
 # ---------------------------------------------------------------- API keys
 
 
+class Expired(Exception):
+    """The API key is known but past its expires_at."""
+
+
 def authenticate(headers: dict[str, str]) -> str | None:
-    """The key's label, or None. Positive lookups are cached for 5 minutes."""
+    """The key's label, or None. Raises Expired for a key past its expires_at (review 2
+    finding M13, SEC02-BP03). Positive lookups are cached for KEY_CACHE_SECONDS; each lookup
+    that reaches DynamoDB also records last_used, so `mvm.py keys ls` shows idle keys."""
     key = headers.get("x-api-key", "")
     auth = headers.get("authorization", "")
     if not key and auth.lower().startswith("bearer "):
@@ -115,15 +125,35 @@ def authenticate(headers: dict[str, str]) -> str | None:
     if not key:
         return None
     digest = hashlib.sha256(key.encode()).hexdigest()
+    now = time.time()
     cached = _keys.get(digest)
-    if cached and time.time() - cached[1] < 300:
-        return cached[0]
-    item = TABLE.get_item(Key={"pk": "key", "sk": digest}).get("Item")
-    if not item:
-        _keys.pop(digest, None)
-        return None
-    _keys[digest] = (str(item["label"]), time.time())
-    return str(item["label"])
+    if not cached or now - cached[2] >= KEY_CACHE_SECONDS:
+        item = TABLE.get_item(Key={"pk": "key", "sk": digest}).get("Item")
+        if not item:
+            _keys.pop(digest, None)
+            return None
+        expires = int(item["expires_at"]) if item.get("expires_at") is not None else None
+        cached = _keys[digest] = (str(item["label"]), expires, now)
+        if expires is None or now < expires:
+            touch_key(digest, now)
+    label, expires, _ = cached
+    if expires is not None and now >= expires:
+        raise Expired(label)
+    return label
+
+
+def touch_key(digest: str, now: float) -> None:
+    """Record when a key was last used. At most once per KEY_CACHE_SECONDS per router instance."""
+    try:
+        TABLE.update_item(
+            Key={"pk": "key", "sk": digest},
+            UpdateExpression="SET last_used = :now",
+            ConditionExpression="attribute_exists(pk)",  # never recreate a revoked key
+            ExpressionAttributeValues={":now": int(now)},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            log(event="touch-key-failed", error=str(exc))
 
 
 # ---------------------------------------------------------------- per-key fairness
@@ -308,9 +338,11 @@ def below_min(live: list[dict[str, Any]], now: float) -> bool:
 def _launch(role: str, now: float) -> dict[str, Any] | None:
     idle = BASE_IDLE_SECONDS if role == "base" else IDLE_SECONDS
     suspended = LIFETIME if role == "base" else BURST_SUSPENDED_SECONDS
+    pin = {"imageVersion": IMAGE_VERSION} if IMAGE_VERSION else {}
     try:
         vm = MVM.run_microvm(
             imageIdentifier=IMAGE_ARN,
+            **pin,
             executionRoleArn=EXEC_ROLE_ARN,
             ingressNetworkConnectors=[INGRESS_CONNECTOR_ARN],
             idlePolicy={
@@ -338,7 +370,7 @@ def _launch(role: str, now: float) -> dict[str, Any] | None:
         "leases": {},
     }
     TABLE.put_item(Item=record)
-    log(event="launch", vm=vm["microvmId"], role=role)
+    log(event="launch", vm=vm["microvmId"], role=role, image_version=vm.get("imageVersion"))
     return record
 
 
@@ -580,7 +612,11 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     http = event.get("requestContext", {}).get("http", {})
     method, path = http.get("method", "GET"), event.get("rawPath", "/")
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
-    caller = authenticate(headers)
+    try:
+        caller = authenticate(headers)
+    except Expired as exc:
+        log(event="auth", result="expired", caller=str(exc), path=path)
+        return respond(401, {"error": "this API key has expired", "hint": "ask the operator for a new key"})
     if caller is None:
         return respond(401, {"error": "missing or unknown API key", "hint": "send the header x-api-key: <key>"})
     if (method, path) not in ROUTES:

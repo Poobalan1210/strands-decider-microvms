@@ -1,6 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { HashRouter, Route, Routes } from "react-router-dom";
 import "./index.css";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
@@ -24,7 +24,6 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/review" element={<ReviewOverview />} />
           <Route path="/review/findings" element={<ReviewFindings />} />
           <Route path="/review/fix" element={<ReviewFix />} />
-          <Route path="/hackathon" element={<Navigate to="/review" replace />} />
           <Route path="*" element={<Home />} />
         </Routes>
       </Layout>

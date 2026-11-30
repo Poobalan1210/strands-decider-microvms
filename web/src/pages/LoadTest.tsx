@@ -11,7 +11,7 @@ type Run = { label: string; clients: number; reqs: number; total: number; ok: nu
 const pctl = (s: number[], p: number) => (s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : 0);
 
 export default function LoadTest() {
-  const [clients, setClients] = useState(6);
+  const [clients, setClients] = useState(2);
   const [reqs, setReqs] = useState(3);
   const [label, setLabel] = useState("");
   const [points, setPoints] = useState<Point[]>([]);
@@ -57,7 +57,7 @@ export default function LoadTest() {
 
   return (
     <div>
-      <div className="mb-6"><Callout tone="warn">Sends many requests at once from your browser, like a workshop where everyone presses “run” together. It uses real capacity on the shared endpoint, so keep runs short.</Callout></div>
+      <div className="mb-6"><Callout tone="warn">Sends many requests at once from your browser, like a workshop where everyone presses “run” together. It uses real capacity on the shared endpoint, so keep runs short. One key may run 2 requests at once: with more users than that, the extra requests get 429 by design.</Callout></div>
 
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <Card title="Run settings">

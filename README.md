@@ -30,9 +30,24 @@ How each fix was checked, step by step: [`review/fixes.md`](review/fixes.md). Ra
 
 **Review 2.** We ran the same skill again on 2026-11-30, after the fixes. It read all 261 pages again and 10 of 10 spot-checked pages matched. Across the six workload pillars (216 practices), High-risk gaps went from **9 to 1** and Implemented went from **44 to 56**. Cannot Determine went from 29 to 8, because more practices could be judged from evidence. High findings went from **6 to 1**. Pillar scores rose for Operational Excellence (2 → 3), Performance Efficiency (3 → 4) and Sustainability (3 → 4); overall maturity stayed at 3. The remaining High is the one we have not fixed yet: deploys still use a long-lived administrator IAM key. Report: [`review/after.md`](review/after.md); evidence ledger: [`aws-well-architected-review-ledger/`](aws-well-architected-review-ledger/).
 
+**After review 2 (2026-11-30).** Seven of review 2's Medium and Low findings were worked on and checked in the account; [`review/fixes.md`](review/fixes.md) has the detail.
+
+| Finding | What we changed | Checked live |
+|---|---|---|
+| **M7** · PERF01-BP01 | `loadtest` has p90, cost and success-rate targets, and exits non-zero when a run misses one | The gate failed a run at p90 10.6 s against the 8 s target (see the caveat below) |
+| **M13** · SEC02-BP03 | Keys expire (90 days by default), the router records `last_used`, and `keys rotate` / `keys expire` exist | An expired key got **401 "this API key has expired"** 3 of 3 times |
+| **M5** · SEC05-BP02 | Pool MicroVMs launch with `HTTP_INGRESS` only (was `ALL_INGRESS`, which includes shell) | The new pool MicroVM shows `HTTP_INGRESS`; egress is still the default internet path |
+| **M8** · SEC10-BP03 | [`docs/playbooks.md`](docs/playbooks.md), linked from every alarm's description | 7 of 7 alarms link their playbook section |
+| **L3** · REL06 | 30-day log retention, and 3 saved Logs Insights queries | Both log groups at 30 days; the queries found a self-healing replacement |
+| **M6** · OPS01-BP02 (partial) | Decisions, 429 and latency metrics, a `strands-decider` dashboard, X-Ray tracing on the router | The p50/p90 latency metric has data. The canary is not built: every probe would wake a suspended MicroVM |
+| **M11** · SEC11-BP03 | CI runs pip-audit, bandit (High fails) and gitleaks; Dependabot is on. Image v6 moves torch 2.7.1 → 2.13.0 and patches 4 other packages | pip-audit is clean for the router, the tooling and the image (20 advisories → 0). v6 answers are within 0.0009 of v5 |
+
 **Caveats, stated up front:**
 - The fp32 pool ran on Graviton3 and Graviton4; the bf16 pool ran on Graviton4 only, so part of the latency gain may come from the chip. The memory saving does not depend on the chip.
 - Costs are estimates from public Lambda MicroVM pricing.
+- Load-test targets depend on the chip Lambda picks. On image v6 on Graviton3, p90 was 4.4 s (pass) but cost was $0.377 per 1k (fail). On v5 on Graviton4, p90 was 10.6 s (fail) and cost was $0.213 (pass). The $0.30 target came from Graviton4-only runs.
+- Pool MicroVMs sometimes stopped answering: 3 replacements on 2026-11-30. Self-healing answered the affected requests. The main cause is found (bf16 weights memory-mapped and dropped while idle) and fixed in image v7; a remaining intermittent slowdown is still being measured ([`review/fixes.md`](review/fixes.md)).
+- The 6-client load test from review 1 now mostly gets 429s, because one key may have only 2 requests in flight (H2). Run `loadtest --clients 2` per key.
 - The root cause of the MicroVM hangs is not yet known. The fix detects and replaces a hung MicroVM, and logs the stack of the stuck thread so the next hang shows where it is.
 
 ## Architecture
@@ -77,8 +92,10 @@ You need an AWS account with Lambda MicroVMs, Python 3.12+ and AWS credentials. 
 python -m venv .venv && .venv/bin/pip install -r requirements.txt
 python scripts/mvm.py deploy                        # S3, IAM roles, MicroVM image build (~16 min)
 python scripts/mvm.py router --alert-email you@example.com
-python scripts/mvm.py keys add my-app               # prints a new API key once
-python scripts/mvm.py loadtest --key KEY            # p50/p90, memory, cost per 1k decisions
+python scripts/mvm.py keys add my-app               # prints a new API key once (expires in 90 days)
+python scripts/mvm.py keys ls                       # expiry and last use of every key
+python scripts/mvm.py keys rotate my-app            # new key; the old one works 7 more days
+python scripts/mvm.py loadtest --key KEY --clients 2  # p50/p90, cost per 1k; fails if a target is missed
 python scripts/mvm.py fairness                      # noisy-neighbour test (two keys)
 python scripts/mvm.py site                          # website on S3 + CloudFront
 ```
@@ -86,11 +103,11 @@ python scripts/mvm.py site                          # website on S3 + CloudFront
 ## Tests and CI
 
 ```bash
-python -m unittest discover router/tests     # self-healing and per-key limit (15 tests)
+python -m unittest discover router/tests     # self-healing, per-key limit, key expiry (22 tests)
 python -m unittest discover microvm/tests    # MicroVM /health and stuck detection (6 tests; needs fastapi, httpx)
 ```
 
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these tests, `cfn-lint` on both templates and the website build on every push. `python scripts/mvm.py site` publishes the website to a private S3 bucket behind CloudFront ([`infra/site.yaml`](infra/site.yaml)).
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these tests, `cfn-lint` on both templates, the website build, and a security job (pip-audit, bandit, gitleaks) on every push. Dependabot opens weekly update PRs. When an alarm fires, start from [`docs/playbooks.md`](docs/playbooks.md). `python scripts/mvm.py site` publishes the website to a private S3 bucket behind CloudFront ([`infra/site.yaml`](infra/site.yaml)).
 
 ## Layout
 

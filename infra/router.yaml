@@ -8,6 +8,12 @@ Parameters:
   ImageArn:
     Type: String
     Description: MicroVM image built by `scripts/mvm.py deploy`.
+  ImageVersion:
+    Type: String
+    Default: ""
+    Description: >-
+      Image version new pool MicroVMs launch from, such as 6.0. Empty means the latest, so a new
+      build goes live on the next launch. Pin it, check a new build, then move the pin.
   ExecutionRoleArn:
     Type: String
     Description: Runtime role passed to each MicroVM.
@@ -78,6 +84,15 @@ Parameters:
     Default: 30000
     MinValue: 1000
     Description: Alarm when the router's p90 duration stays above this for 10 minutes.
+  PlaybookUrl:
+    Type: String
+    Default: https://github.com/Poobalan1210/strands-decider-microvms/blob/main/docs/playbooks.md
+    Description: Each alarm description links to its section of this page (review 2 finding M8).
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90]
+    Description: Router log retention (review 2 finding L3; it was 7 days).
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
@@ -113,7 +128,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: /aws/lambda/strands-decider-router
-      RetentionInDays: 7
+      RetentionInDays: !Ref LogRetentionDays
 
   RouterRole:
     Type: AWS::IAM::Role
@@ -133,6 +148,11 @@ Resources:
                 Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt RouterLogGroup.Arn
+              # X-Ray has no resource-level permissions for these two actions.
+              - Sid: Tracing
+                Effect: Allow
+                Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+                Resource: "*"
               - Sid: PoolState
                 Effect: Allow
                 Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
@@ -176,10 +196,13 @@ Resources:
       Role: !GetAtt RouterRole.Arn
       LoggingConfig:
         LogGroup: !Ref RouterLogGroup
+      TracingConfig:
+        Mode: Active  # review 2 finding M6: X-Ray traces of each request's DynamoDB and MicroVM calls
       Environment:
         Variables:
           TABLE_NAME: !Ref PoolTable
           IMAGE_ARN: !Ref ImageArn
+          IMAGE_VERSION: !Ref ImageVersion
           EXEC_ROLE_ARN: !Ref ExecutionRoleArn
           INGRESS_CONNECTOR_ARN: !Ref IngressConnectorArn
           MICROVM_LOG_GROUP: !Ref MicrovmLogGroup
@@ -291,11 +314,36 @@ Resources:
       MetricTransformations:
         - {MetricNamespace: StrandsDecider, MetricName: MicrovmLost, MetricValue: "1", DefaultValue: 0}
 
+  # Review 2 finding M6 (OPS01-BP02, PERF05-BP01): what callers experience, not only failures.
+  DecisionsFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RouterLogGroup
+      FilterPattern: '{ $.event = "request" && $.status = 200 }'
+      MetricTransformations:
+        - {MetricNamespace: StrandsDecider, MetricName: DecisionsServed, MetricValue: "1", DefaultValue: 0}
+
+  LatencyFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RouterLogGroup
+      FilterPattern: '{ $.event = "request" && $.status = 200 && $.ms = * }'
+      MetricTransformations:
+        - {MetricNamespace: StrandsDecider, MetricName: RequestLatency, MetricValue: "$.ms", Unit: Milliseconds}
+
+  RejectedFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RouterLogGroup
+      FilterPattern: '{ $.event = "request" && $.status = 429 }'
+      MetricTransformations:
+        - {MetricNamespace: StrandsDecider, MetricName: Rejected429, MetricValue: "1", DefaultValue: 0}
+
   ServerErrorAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub "${AWS::StackName}-5xx"
-      AlarmDescription: Callers got 5xx answers from the decider endpoint.
+      AlarmDescription: !Sub "Callers got 5xx answers from the decider endpoint. Playbook: ${PlaybookUrl}#5xx"
       Namespace: StrandsDecider
       MetricName: ServerErrors
       Statistic: Sum
@@ -311,7 +359,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub "${AWS::StackName}-exceptions"
-      AlarmDescription: The router hit an unhandled exception.
+      AlarmDescription: !Sub "The router hit an unhandled exception. Playbook: ${PlaybookUrl}#exceptions"
       Namespace: StrandsDecider
       MetricName: RouterExceptions
       Statistic: Sum
@@ -327,7 +375,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub "${AWS::StackName}-launch-failed"
-      AlarmDescription: A MicroVM failed to launch (often the account's MicroVM memory quota).
+      AlarmDescription: !Sub "A MicroVM failed to launch (often the account's MicroVM memory quota). Playbook: ${PlaybookUrl}#launch-failed"
       Namespace: StrandsDecider
       MetricName: LaunchFailed
       Statistic: Sum
@@ -343,7 +391,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub "${AWS::StackName}-microvm-lost"
-      AlarmDescription: A pool MicroVM disappeared or stopped answering, and the router replaced it.
+      AlarmDescription: !Sub "A pool MicroVM disappeared or stopped answering, and the router replaced it. Playbook: ${PlaybookUrl}#microvm-lost"
       Namespace: StrandsDecider
       MetricName: MicrovmLost
       Statistic: Sum
@@ -359,7 +407,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub "${AWS::StackName}-lambda-errors"
-      AlarmDescription: The router Lambda function returned errors.
+      AlarmDescription: !Sub "The router Lambda function returned errors. Playbook: ${PlaybookUrl}#lambda-errors"
       Namespace: AWS/Lambda
       MetricName: Errors
       Dimensions: [{Name: FunctionName, Value: !Ref RouterFunction}]
@@ -376,7 +424,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub "${AWS::StackName}-throttles"
-      AlarmDescription: Requests hit the router's reserved concurrency and were throttled.
+      AlarmDescription: !Sub "Requests hit the router's reserved concurrency and were throttled. Playbook: ${PlaybookUrl}#throttles"
       Namespace: AWS/Lambda
       MetricName: Throttles
       Dimensions: [{Name: FunctionName, Value: !Ref RouterFunction}]
@@ -393,7 +441,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub "${AWS::StackName}-slow"
-      AlarmDescription: The router's p90 duration stayed above SlowRequestMs for 10 minutes.
+      AlarmDescription: !Sub "The router's p90 duration stayed above SlowRequestMs for 10 minutes. Playbook: ${PlaybookUrl}#slow"
       Namespace: AWS/Lambda
       MetricName: Duration
       Dimensions: [{Name: FunctionName, Value: !Ref RouterFunction}]
@@ -406,6 +454,68 @@ Resources:
       TreatMissingData: notBreaching
       AlarmActions: [!Ref AlarmTopic]
       OKActions: [!Ref AlarmTopic]
+
+  # ---------------------------------------------------------------- dashboard and saved queries
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: strands-decider
+      DashboardBody: !Sub |
+        {"widgets": [
+          {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {
+            "title": "Decisions served and rejected (per 5 min)", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+            "metrics": [["StrandsDecider", "DecisionsServed"], [".", "Rejected429"], [".", "ServerErrors"]]}},
+          {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {
+            "title": "Request latency through the router (ms)", "region": "${AWS::Region}", "period": 300,
+            "metrics": [["StrandsDecider", "RequestLatency", {"stat": "p50", "label": "p50"}],
+                        ["...", {"stat": "p90", "label": "p90"}]],
+            "annotations": {"horizontal": [{"label": "p90 target (mvm.py loadtest)", "value": 8000}]}}},
+          {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {
+            "title": "Pool events (per 5 min)", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+            "metrics": [["StrandsDecider", "MicrovmLost"], [".", "LaunchFailed"], [".", "RouterExceptions"]]}},
+          {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {
+            "title": "Router Lambda", "region": "${AWS::Region}", "period": 300,
+            "metrics": [["AWS/Lambda", "ConcurrentExecutions", "FunctionName", "${RouterFunction}", {"stat": "Maximum"}],
+                        [".", "Throttles", ".", ".", {"stat": "Sum"}],
+                        [".", "Errors", ".", ".", {"stat": "Sum"}]]}},
+          {"type": "alarm", "x": 0, "y": 12, "width": 24, "height": 3, "properties": {
+            "title": "Alarms", "alarms": [
+              "${ServerErrorAlarm.Arn}", "${RouterExceptionAlarm.Arn}", "${LaunchFailedAlarm.Arn}", "${MicrovmLostAlarm.Arn}",
+              "${RouterErrorsAlarm.Arn}", "${RouterThrottlesAlarm.Arn}", "${SlowRequestsAlarm.Arn}"]}}
+        ]}
+
+  FailedRequestsQuery:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: strands-decider/failed requests by caller
+      LogGroupNames: [!Ref RouterLogGroup]
+      QueryString: |
+        fields @timestamp, event, caller, status, vm, ms, trace
+        | filter (event = "request" and status >= 500) or event = "error"
+        | sort @timestamp desc
+        | limit 100
+
+  PoolEventsQuery:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: strands-decider/pool events
+      LogGroupNames: [!Ref RouterLogGroup]
+      QueryString: |
+        fields @timestamp, event, vm, role, reason, why, error
+        | filter event in ["launch", "launch-failed", "forget", "unhealthy"]
+        | sort @timestamp desc
+        | limit 100
+
+  LatencyByCallerQuery:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: strands-decider/latency by caller
+      LogGroupNames: [!Ref RouterLogGroup]
+      QueryString: |
+        filter event = "request"
+        | stats count(*) as requests, sum(status = 200) as ok, sum(status = 429) as rejected,
+                sum(status >= 500) as failed, pct(ms, 50) as p50_ms, pct(ms, 90) as p90_ms by caller
+        | sort requests desc
 
 Outputs:
   Url:

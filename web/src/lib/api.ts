@@ -64,10 +64,10 @@ export class ApiError extends Error {
 }
 
 const HINTS: Record<number, string> = {
-  401: "The API key was not accepted.",
+  401: "The API key was not accepted, or it has expired.",
   403: "Access denied.",
   404: "Unknown path.",
-  429: "The shared pool is busy. Retry in a few seconds.",
+  429: "Your key already has 2 requests running, or the pool is busy. Retry in a few seconds.",
   503: "No capacity right now. Retry shortly.",
 };
 

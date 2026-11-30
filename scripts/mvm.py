@@ -21,6 +21,7 @@ Region: --region, else AWS_REGION, else ap-south-1 (Mumbai).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -52,7 +53,7 @@ EXEC_ROLE_PREFIX = "strands-decider-microvm-exec"
 DEFAULT_REGION = "ap-south-1"
 POLICY_NAME = "strands-decider-microvm"
 LOG_GROUP = f"/aws/lambda-microvms/{IMAGE_NAME}"
-LOG_RETENTION_DAYS = 7
+LOG_RETENTION_DAYS = 30  # review 2 finding L3: an incident is often noticed after a week
 ARTIFACT_FILES = ["Dockerfile", "requirements.txt", "prefetch.py", "app.py"]
 API_PORT = 8080
 HOOK_PORT = 9001
@@ -66,6 +67,12 @@ PRICE_GB_SECOND = 0.0000036667
 ROUTER_GB = 0.25
 PRICE_LAMBDA_ARM_GB_SECOND = 0.0000133334
 PRICE_LAMBDA_REQUEST = 0.0000002
+# Service targets (review 2 finding M7, PERF01-BP01). Measured with bf16 on 2026-11-30: p90
+# 5,109 ms and $0.202 per 1k decisions (median of 3 runs, review/after.txt). The targets leave
+# headroom for chip mix and one slow resume; `loadtest` exits non-zero when a run misses one.
+TARGET_P90_MS = 8000
+TARGET_COST_PER_1K = 0.30
+TARGET_SUCCESS = 0.99
 
 HOOKS = {
     "port": HOOK_PORT,
@@ -159,6 +166,11 @@ class Ctx:
         self.base_image_arn = f"arn:aws:lambda:{region}:aws:microvm-image:al2023-1"
         self.all_ingress = (
             f"arn:aws:lambda:{region}:aws:network-connector:aws-network-connector:ALL_INGRESS"
+        )
+        # Pool MicroVMs need HTTP only (review 2 finding M5, SEC05-BP02): no shell ingress,
+        # which the docs say not to attach in production. `mvm.py run` keeps ALL_INGRESS for debugging.
+        self.http_ingress = (
+            f"arn:aws:lambda:{region}:aws:network-connector:aws-network-connector:HTTP_INGRESS"
         )
 
     def role_arn(self, name: str) -> str:
@@ -786,6 +798,14 @@ def cmd_router(ctx: Ctx, args: argparse.Namespace) -> None:
     image = ctx.mvm.get_microvm_image(imageIdentifier=ctx.image_arn())
     if image["state"] not in ("CREATED", "UPDATED"):
         raise SystemExit(f"image {IMAGE_NAME} is {image['state']}; run `scripts/mvm.py deploy` first")
+    ensure_log_group(ctx)  # keeps the MicroVM log group's retention in step with LOG_RETENTION_DAYS
+    # Keep the current pin unless --image-version is given ("latest" removes it).
+    image_version = args.image_version
+    if image_version is None:
+        with contextlib.suppress(ClientError, KeyError, IndexError):
+            params = ctx.cfn.describe_stacks(StackName=STACK_NAME)["Stacks"][0].get("Parameters", [])
+            image_version = next((p["ParameterValue"] for p in params if p["ParameterKey"] == "ImageVersion"), "")
+    image_version = "" if image_version in (None, "latest") else image_version
     data, digest = build_router_package()
     key = f"router/{digest}.zip"
     upload(ctx, key, data)
@@ -794,7 +814,7 @@ def cmd_router(ctx: Ctx, args: argparse.Namespace) -> None:
         {
             "ImageArn": ctx.image_arn(),
             "ExecutionRoleArn": ctx.role_arn(ctx.exec_role),
-            "IngressConnectorArn": ctx.all_ingress,
+            "IngressConnectorArn": ctx.http_ingress,
             "MicrovmLogGroup": LOG_GROUP,
             "CodeBucket": ctx.bucket,
             "CodeKey": key,
@@ -808,8 +828,10 @@ def cmd_router(ctx: Ctx, args: argparse.Namespace) -> None:
             "RouterConcurrency": args.concurrency,
             "AlertEmail": args.alert_email,
             "PerKeyInflight": args.per_key_inflight,
+            "ImageVersion": image_version,
         },
     )
+    say(f"pool image version: {image_version or 'latest'}")
     say(f"\nURL: {outputs['Url']}")
     say("next: python scripts/mvm.py keys add <label>")
 
@@ -857,13 +879,39 @@ def cmd_site(ctx: Ctx, args: argparse.Namespace) -> None:
     say(f"uploaded {len(files)} files; site: {out['SiteUrl']}")
 
 
+def day(ts: Any) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(int(ts))) if ts is not None else "-"
+
+
+def new_key(table: Any, label: str, days: int) -> str:
+    key = "sdk_" + secrets.token_urlsafe(24)
+    now = int(time.time())
+    item = {"pk": "key", "sk": hashlib.sha256(key.encode()).hexdigest(), "label": label, "created_at": now}
+    if days > 0:
+        item["expires_at"] = now + days * 86400
+    table.put_item(Item=item)
+    return key
+
+
 def cmd_keys(ctx: Ctx, args: argparse.Namespace) -> None:
+    """API keys (review 2 finding M13): keys expire after --days (default 90), the router
+    records last_used, `rotate` issues a new key and lets the old one lapse after --grace-days."""
     table = pool_table(ctx)
     keys = query_all(table, "key")
+    now = time.time()
     if args.action == "ls":
+        say(f"  {'label':<28} {'created':<10}  {'expires':<10}  {'last used':<10}")
         for item in sorted(keys, key=lambda i: int(i["created_at"])):
-            created = time.strftime("%Y-%m-%d %H:%M", time.localtime(int(item["created_at"])))
-            say(f"  {item['label']:<28} created {created}")
+            expires = item.get("expires_at")
+            note = ""
+            if expires is None:
+                note = "  never expires: run `keys expire <label>`"
+            elif int(expires) <= now:
+                note = "  EXPIRED"
+            elif int(expires) - now < 14 * 86400:
+                note = "  expires within 14 days: run `keys rotate <label>`"
+            say(f"  {item['label']:<28} {day(item['created_at']):<10}  {day(expires):<10}  "
+                f"{day(item.get('last_used')):<10}{note}")
         say(f"{len(keys)} key(s)")
         return
     if not args.label:
@@ -874,18 +922,32 @@ def cmd_keys(ctx: Ctx, args: argparse.Namespace) -> None:
             table.delete_item(Key={"pk": "key", "sk": item["sk"]})
         say(f"revoked {len(matching)} key(s) labelled {args.label}; routers drop cached keys within 5 minutes")
         return
+    if args.action == "expire":
+        if not matching:
+            raise SystemExit(f"no key labelled {args.label}")
+        until = int(now) + args.days * 86400
+        for item in matching:
+            table.update_item(Key={"pk": "key", "sk": item["sk"]}, UpdateExpression="SET expires_at = :t",
+                              ExpressionAttributeValues={":t": until})
+        say(f"{len(matching)} key(s) labelled {args.label} now expire on {day(until)}")
+        return
+    if args.action == "rotate":
+        if not matching:
+            raise SystemExit(f"no key labelled {args.label}; use `keys add`")
+        until = int(now) + args.grace_days * 86400
+        for item in matching:
+            if item.get("expires_at") is None or int(item["expires_at"]) > until:
+                table.update_item(Key={"pk": "key", "sk": item["sk"]}, UpdateExpression="SET expires_at = :t",
+                                  ExpressionAttributeValues={":t": until})
+        key = new_key(table, args.label, args.days)
+        say(f"new API key for {args.label} (shown once, only its hash is stored):\n{key}")
+        say(f"the old key(s) keep working until {day(until)}")
+        return
     if matching:
-        raise SystemExit(f"a key labelled {args.label} exists; revoke it first")
-    key = "sdk_" + secrets.token_urlsafe(24)
-    table.put_item(
-        Item={
-            "pk": "key",
-            "sk": hashlib.sha256(key.encode()).hexdigest(),
-            "label": args.label,
-            "created_at": int(time.time()),
-        }
-    )
-    say(f"API key for {args.label} (shown once, only its hash is stored):\n{key}")
+        raise SystemExit(f"a key labelled {args.label} exists; use `keys rotate` or revoke it first")
+    key = new_key(table, args.label, args.days)
+    expiry = f"expires {day(now + args.days * 86400)}" if args.days > 0 else "never expires"
+    say(f"API key for {args.label}, {expiry} (shown once, only its hash is stored):\n{key}")
 
 
 def age(seconds: float) -> str:
@@ -1064,6 +1126,23 @@ def cmd_loadtest(ctx: Ctx, args: argparse.Namespace) -> None:
         say(f"  estimated cost per 1k decisions: ${per_1k:.4f}  ({len(ok)} decisions, {wall:.1f} s wall)")
     cmd_pool(ctx, args)
 
+    # Targets (M7): a run that misses one fails, so a regression cannot pass unnoticed.
+    rtt = sorted(r[1] for r in ok if r[1] is not None)
+    checks = [
+        ("success rate", len(ok) / len(results), f">= {args.target_success:.0%}",
+         len(ok) / len(results) >= args.target_success, f"{len(ok) / len(results):.1%}"),
+    ]
+    if rtt:
+        p90 = rtt[int(len(rtt) * 0.9)]
+        checks.append(("p90 round trip", p90, f"<= {args.target_p90_ms:,} ms", p90 <= args.target_p90_ms, f"{p90:,.0f} ms"))
+        checks.append(("cost per 1k decisions", per_1k, f"<= ${args.target_cost:.2f}", per_1k <= args.target_cost,
+                       f"${per_1k:.3f}"))
+    say("targets:")
+    for name, _, target, passed, shown in checks:
+        say(f"  {'PASS' if passed else 'FAIL'}  {name} {shown} (target {target})")
+    if not all(c[3] for c in checks):
+        raise SystemExit(1)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1084,6 +1163,8 @@ def main() -> None:
                    help="the same for base MicroVMs; up to 480 keeps one warm through event hours")
     p.add_argument("--burst-suspended-minutes", type=float, default=30, help="terminate burst MicroVMs after this long suspended")
     p.add_argument("--concurrency", type=int, default=20, help="router reserved concurrency (simultaneous requests)")
+    p.add_argument("--image-version", help="pin pool MicroVMs to this image version (e.g. 6.0); "
+                   "'latest' unpins; default keeps the current pin")
     p.add_argument("--per-key-inflight", type=int, default=2,
                    help="requests one API key may have in flight at once; 0 for no limit")
     p.add_argument("--alert-email", default=os.environ.get("DECIDER_ALERT_EMAIL", ""),
@@ -1091,8 +1172,11 @@ def main() -> None:
     p.set_defaults(func=cmd_router)
 
     p = sub.add_parser("keys", help="manage API keys for the shared URL")
-    p.add_argument("action", choices=["add", "ls", "revoke"])
+    p.add_argument("action", choices=["add", "ls", "revoke", "rotate", "expire"])
     p.add_argument("label", nargs="?")
+    p.add_argument("--days", type=int, default=90,
+                   help="add/rotate: the key expires after this many days (0: never); expire: from today")
+    p.add_argument("--grace-days", type=int, default=7, help="rotate: how long the old key keeps working")
     p.set_defaults(func=cmd_keys)
 
     p = sub.add_parser("pool", help="MicroVMs behind the shared URL")
@@ -1113,6 +1197,11 @@ def main() -> None:
     p.add_argument("--key", help="API key (default: $DECIDER_API_KEY)")
     p.add_argument("--clients", type=int, default=6)
     p.add_argument("--requests", type=int, default=6, help="requests per client")
+    p.add_argument("--target-p90-ms", type=int, default=TARGET_P90_MS, help="fail when p90 round trip is above this")
+    p.add_argument("--target-cost", type=float, default=TARGET_COST_PER_1K,
+                   help="fail when estimated USD per 1k decisions is above this")
+    p.add_argument("--target-success", type=float, default=TARGET_SUCCESS,
+                   help="fail when fewer than this share of requests get a 200")
     p.set_defaults(func=cmd_loadtest)
 
     p = sub.add_parser("run", help="launch a MicroVM and print its endpoint and a token")

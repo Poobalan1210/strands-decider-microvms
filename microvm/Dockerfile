@@ -20,7 +20,7 @@ ENV PATH=/opt/venv/bin:$PATH \
 # CPU-only torch for aarch64 from the PyTorch index (no CUDA wheels), then the locked deps.
 COPY requirements.txt /app/requirements.txt
 RUN python3.12 -m venv /opt/venv \
- && pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.1+cpu \
+ && pip install --index-url https://download.pytorch.org/whl/cpu torch==2.13.0+cpu \
  && pip install -r /app/requirements.txt
 
 # Bake the weights into the image, owned by the runtime user (no chown layer copying 4.6 GB).

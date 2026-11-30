@@ -28,6 +28,35 @@ jobs:
       - name: Lint the CloudFormation templates
         run: cfn-lint infra/router.yaml infra/site.yaml
 
+  # Review 2 finding M11 (SEC11-BP03, OPS03-BP05): dependency, code and secret scanning on every push.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # gitleaks scans the whole history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pip-audit==2.10.1 bandit==1.9.4
+      - name: Known vulnerabilities in the router and tooling dependencies (blocking)
+        run: |
+          pip-audit -r router/requirements.txt --progress-spinner off
+          pip-audit -r requirements.txt --progress-spinner off
+      # torch is installed from the PyTorch CPU index in microvm/Dockerfile, not from
+      # requirements.txt, so its version is read from the Dockerfile and audited with the lock.
+      - name: Known vulnerabilities in the MicroVM image (blocking)
+        run: |
+          torch=$(grep -oE 'torch==[0-9.]+' microvm/Dockerfile)
+          test -n "$torch" && echo "$torch" > /tmp/torch.txt
+          pip-audit -r microvm/requirements.txt -r /tmp/torch.txt --no-deps --disable-pip --progress-spinner off
+      - name: Python security lint, High severity fails the build
+        run: bandit -r router microvm scripts client -x '*/tests/*' --severity-level high
+      - name: Secrets in the repository history
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   web:
     runs-on: ubuntu-latest
     defaults:

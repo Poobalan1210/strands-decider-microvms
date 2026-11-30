@@ -1,0 +1,22 @@
+# Review 2 finding M11 (SEC06-BP01): weekly update PRs for every dependency file in the repo.
+# CI (tests, pip-audit, bandit, gitleaks) runs on each one before it can be merged.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /router
+    schedule: {interval: weekly}
+  - package-ecosystem: pip
+    directory: /
+    schedule: {interval: weekly}
+  # The MicroVM image: a merge here still needs `mvm.py deploy` and an answer check on bf16.
+  - package-ecosystem: pip
+    directory: /microvm
+    schedule: {interval: weekly}
+    ignore:
+      - dependency-name: torch  # installed from the PyTorch CPU index in the Dockerfile
+  - package-ecosystem: npm
+    directory: /web
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}

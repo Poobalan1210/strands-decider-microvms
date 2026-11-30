@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Braces, Gauge, Lock, MoonStar, RefreshCw, Sparkles, Trophy, Zap } from "lucide-react";
-import { Badge, Card } from "../components/ui";
+import { ArrowRight, Braces, Gauge, Lock, MoonStar, RefreshCw, ShieldCheck, Zap } from "lucide-react";
+import { Card } from "../components/ui";
 import { project, review } from "../lib/data";
 
 function Architecture() {
@@ -31,19 +31,18 @@ const FEATURES = [
   { icon: Braces, title: "Typed answers", text: "Yes/no, pick one, or rate on a scale. Every answer comes with a probability or confidence." },
   { icon: Zap, title: "Many questions, one call", text: "Ask everything about a text in a single request; the model reads it once." },
   { icon: Lock, title: "Your text isn't stored", text: "Requests are processed in memory. Only status, timing and your key's label are logged." },
-  { icon: Gauge, title: "Fair, shared capacity", text: "A small pool on AWS Lambda MicroVMs, scaled on demand and suspended when idle." },
+  { icon: Gauge, title: "Fair, shared capacity", text: "Each key may run 2 requests at once, so one busy app cannot starve the others. The pool scales on demand and suspends when idle." },
 ];
 
 export default function Home() {
-  const s = review.severity.before;
+  const s = review.severity.before, s2 = review.severity.after;
   return (
     <div className="space-y-10">
       <section className="relative overflow-hidden rounded-3xl bg-ink-900 px-7 py-14 text-white sm:px-12">
         <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand-600/40 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-amber-400/20 blur-3xl" />
         <div className="relative max-w-3xl">
-          <Badge tone="warn"><Sparkles size={12} /> Free for {project.audience} builders</Badge>
-          <h1 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-5xl">
             Ask typed questions about any text. <span className="text-amber-300">Get calibrated answers.</span>
           </h1>
           <p className="mt-4 text-lg text-slate-300">
@@ -81,10 +80,10 @@ export default function Home() {
       </Card>
 
       <Link to="/review" className="group flex flex-wrap items-center gap-4 rounded-2xl border border-amber-300/60 bg-amber-50 px-6 py-5 transition hover:border-amber-400 dark:border-amber-400/30 dark:bg-amber-400/10">
-        <Trophy className="text-amber-500" size={26} />
+        <ShieldCheck className="text-amber-500" size={26} />
         <div className="flex-1">
           <div className="font-semibold">Reviewed by an AI agent, then improved</div>
-          <div className="text-sm muted">The Agent Toolkit Well-Architected Review skill read {review.bpsRead} best practices and found {s.High} High findings. See what we fixed and the measured before and after.</div>
+          <div className="text-sm muted">The Agent Toolkit Well-Architected Review skill read {review.bpsRead} best practices, twice. High findings went from {s.High} to {s2?.High}. See every finding, what we fixed, the measured before and after, and what is still open.</div>
         </div>
         <span className="inline-flex items-center gap-1 text-sm font-semibold text-amber-700 dark:text-amber-300">See the review <ArrowRight size={16} className="transition group-hover:translate-x-0.5" /></span>
       </Link>

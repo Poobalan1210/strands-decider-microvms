@@ -52,6 +52,18 @@ PRECISION = os.environ.get("DECIDER_PRECISION", "fp32")
 # answers 503 so the router replaces the MicroVM, and the stuck thread's stack is logged.
 STUCK_SECONDS = int(os.environ.get("DECIDER_STUCK_SECONDS", "60"))
 
+# In bf16 the checkpoint's dtype already matches, so transformers hands back tensors that are
+# still memory-mapped from the safetensors files: file-backed pages the kernel may drop when
+# the MicroVM is idle, and that then fault back in from the image disk on the next request.
+# "1" copies every weight into anonymous memory once at load (fp32 did this as a side effect of
+# the upcast). "0" keeps the memory-mapped tensors, for comparison.
+ANON_WEIGHTS = os.environ.get("DECIDER_ANON_WEIGHTS", "1") == "1"
+# A log line every this many seconds while the process runs (memory, page faults, engine busy),
+# so a MicroVM that stops answering shows whether the process was still alive. 0 turns it off.
+HEARTBEAT_SECONDS = int(os.environ.get("DECIDER_HEARTBEAT_SECONDS", "60"))
+# Evaluations slower than this are logged with the major page faults they took.
+SLOW_REQUEST_SECONDS = float(os.environ.get("DECIDER_SLOW_REQUEST_SECONDS", "5"))
+
 HOOKS = "/aws/lambda-microvms/runtime/v1"
 
 # Exercises all three question types and the shared-prefix path (several questions, one state).
@@ -95,6 +107,82 @@ def apply_torch_threads() -> int:
     return torch.get_num_threads()
 
 
+def process_memory() -> dict[str, float | int]:
+    """RSS split into anonymous and file-backed pages, and the process's page faults.
+
+    A major fault means the page had to be read from disk. Many of them during a request
+    point to weights that were dropped from memory while the MicroVM was idle."""
+    out: dict[str, float | int] = {}
+    with contextlib.suppress(OSError):
+        with open("/proc/self/status") as fh:
+            status = dict(line.split(":", 1) for line in fh if ":" in line)
+        for key, name in (("VmRSS", "rss_gb"), ("VmHWM", "peak_rss_gb"),
+                          ("RssAnon", "rss_anon_gb"), ("RssFile", "rss_file_gb")):
+            if key in status:
+                out[name] = round(int(status[key].split()[0]) / 1024 / 1024, 2)
+    with contextlib.suppress(OSError, IndexError, ValueError):
+        with open("/proc/self/stat") as fh:
+            # Fields after the ")" that ends the command name: minflt is the 8th, majflt the 10th.
+            fields = fh.read().rsplit(")", 1)[1].split()
+        out["minor_faults"], out["major_faults"] = int(fields[7]), int(fields[9])
+    return out
+
+
+def system_stats() -> dict[str, float]:
+    """Guest-wide counters: CPU time stolen by the host or spent waiting on I/O, and memory.
+
+    Steal or iowait rising during a slow request points to waits outside the process, which
+    its own page-fault counters cannot show."""
+    out: dict[str, float] = {}
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        with open("/proc/stat") as fh:
+            cpu = fh.readline().split()  # cpu user nice system idle iowait irq softirq steal ...
+        hz = os.sysconf("SC_CLK_TCK")
+        out["iowait_seconds"] = round(int(cpu[5]) / hz, 2)
+        out["steal_seconds"] = round(int(cpu[8]) / hz, 2)
+    with contextlib.suppress(OSError, ValueError):
+        with open("/proc/meminfo") as fh:
+            meminfo = {line.split(":")[0]: int(line.split()[1]) for line in fh if ":" in line}
+        out["page_cache_gb"] = round(meminfo.get("Cached", 0) / 1024 / 1024, 2)
+        out["mem_available_gb"] = round(meminfo.get("MemAvailable", 0) / 1024 / 1024, 2)
+    return out
+
+
+def drop_weight_files_from_page_cache(*roots: str) -> int:
+    """Ask the kernel to drop the safetensors files from its page cache, once the weights live
+    in anonymous memory. Otherwise the image snapshot also carries a second, cached copy of them
+    (v7: 7.5 GB of snapshot memory against 4.4-4.8 GB for v6). Returns the bytes advised."""
+    if not hasattr(os, "posix_fadvise"):
+        return 0
+    advised = 0
+    for root in roots:
+        for dirpath, _, files in os.walk(root):
+            for name in files:
+                if not name.endswith(".safetensors"):
+                    continue
+                path = os.path.join(dirpath, name)
+                with contextlib.suppress(OSError):
+                    fd = os.open(path, os.O_RDONLY)
+                    try:
+                        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                        advised += os.fstat(fd).st_size
+                    finally:
+                        os.close(fd)
+    return advised
+
+
+def copy_weights_to_anonymous_memory(model: Any) -> None:
+    """Replace every parameter and buffer with a private copy of itself, same dtype.
+
+    Run under inference_mode, like the upstream upcast, because load_engine builds the model
+    there and inference tensors cannot be modified outside it."""
+    import torch
+
+    with torch.inference_mode():
+        model._apply(lambda t: t.clone())
+    gc.collect()
+
+
 class Decider:
     """Loads the model once, in the background, and serialises every evaluation."""
 
@@ -117,6 +205,23 @@ class Decider:
     def start(self) -> None:
         threading.Thread(target=self._load, name="decider-load", daemon=True).start()
         threading.Thread(target=self._watchdog, name="stuck-watchdog", daemon=True).start()
+        if HEARTBEAT_SECONDS > 0:
+            threading.Thread(target=self._heartbeat, name="heartbeat", daemon=True).start()
+
+    def _heartbeat(self) -> None:
+        """One line a minute. A gap longer than a minute means the process did not run:
+        suspended, or frozen. Rising major faults with rss_file falling point to page-ins."""
+        last_faults = None
+        while True:
+            time.sleep(HEARTBEAT_SECONDS)
+            mem = {**process_memory(), **system_stats()}
+            faults = mem.get("major_faults")
+            delta = None if last_faults is None or faults is None else faults - last_faults
+            last_faults = faults
+            log.info("heartbeat status=%s busy=%.0fs rss_anon=%s rss_file=%s major_faults=%s (+%s) "
+                     "page_cache=%s steal=%ss iowait=%ss",
+                     self.status, self.busy_seconds(), mem.get("rss_anon_gb"), mem.get("rss_file_gb"),
+                     faults, delta, mem.get("page_cache_gb"), mem.get("steal_seconds"), mem.get("iowait_seconds"))
 
     def busy_seconds(self) -> float:
         since = self.busy_since
@@ -151,8 +256,21 @@ class Decider:
                 from strands_decider.infer import SystemOneEngine
 
                 # Upstream upcasts a bf16 torso to fp32 on every CPU (measured faster on an
-                # M3 Pro). Graviton3/4 have native bf16 instructions, so keep bf16 here.
-                SystemOneEngine._upcast_torso_for_cpu = lambda self: None
+                # M3 Pro). Graviton3/4 have native bf16 instructions, so keep bf16 here, but
+                # in anonymous memory (see ANON_WEIGHTS).
+                def keep_bf16(engine: Any) -> None:
+                    if ANON_WEIGHTS:
+                        before = process_memory()
+                        copy_weights_to_anonymous_memory(engine.model)
+                        cache_before = system_stats().get("page_cache_gb")
+                        advised = drop_weight_files_from_page_cache(CHECKPOINT, os.environ.get("HF_HOME", "/opt/hf"))
+                        log.info("dropped %.1f GB of weight files from the page cache: %s -> %s GB cached",
+                                 advised / 1024**3, cache_before, system_stats().get("page_cache_gb"))
+                        log.info("weights copied to anonymous memory: rss_file %s -> %s GB, rss_anon %s -> %s GB",
+                                 before.get("rss_file_gb"), process_memory().get("rss_file_gb"),
+                                 before.get("rss_anon_gb"), process_memory().get("rss_anon_gb"))
+
+                SystemOneEngine._upcast_torso_for_cpu = keep_bf16
             elif PRECISION != "fp32":
                 raise ValueError(f"DECIDER_PRECISION must be fp32 or bf16, not {PRECISION!r}")
 
@@ -166,10 +284,19 @@ class Decider:
             def evaluate(request: Any) -> Any:
                 with self._engine_lock:
                     self.busy_since, self.busy_thread = time.monotonic(), threading.get_ident()
+                    faults = process_memory().get("major_faults")
                     try:
                         return unlocked(request)
                     finally:
+                        took = self.busy_seconds()
                         self.busy_since = self.busy_thread = None
+                        if took > SLOW_REQUEST_SECONDS:
+                            after = {**process_memory(), **system_stats()}
+                            log.warning("slow evaluation %.1f s, major faults +%s, rss_anon %s GB, rss_file %s GB, "
+                                        "steal %ss, iowait %ss (totals)",
+                                        took, None if faults is None else after.get("major_faults", 0) - faults,
+                                        after.get("rss_anon_gb"), after.get("rss_file_gb"),
+                                        after.get("steal_seconds"), after.get("iowait_seconds"))
 
             engine.evaluate = evaluate
             self.engine = engine
@@ -248,12 +375,11 @@ def platform_info() -> dict[str, Any]:
     if decider.engine is not None:
         with contextlib.suppress(StopIteration, AttributeError):
             info["torso_dtype"] = str(next(decider.engine.model.torso.parameters()).dtype)
-    # Process memory and CPU time, for the cost estimate in `mvm.py loadtest`.
-    with contextlib.suppress(OSError):
-        with open("/proc/self/status") as fh:
-            status = dict(line.split(":", 1) for line in fh if ":" in line)
-        info["rss_gb"] = round(int(status["VmRSS"].split()[0]) / 1024 / 1024, 2)
-        info["peak_rss_gb"] = round(int(status["VmHWM"].split()[0]) / 1024 / 1024, 2)
+    # Process memory and CPU time, for the cost estimate in `mvm.py loadtest`, plus the
+    # anonymous/file split and page faults that show weights being paged back in.
+    info.update(process_memory())
+    info.update(system_stats())
+    info["anon_weights"] = ANON_WEIGHTS
     times = os.times()
     info["cpu_seconds"] = round(times.user + times.system, 2)
     with contextlib.suppress(OSError):

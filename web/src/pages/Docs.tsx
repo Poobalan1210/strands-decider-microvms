@@ -8,12 +8,13 @@ const GLOSSARY: [string, string][] = [
   ["Lambda MicroVM", "A small VM run by AWS Lambda. It starts from a snapshot with the model already in memory and suspends when idle."],
   ["p50 / p90", "Latency percentiles. p50: half the requests were faster. p90: 9 in 10 were faster."],
   ["fp32 / bf16", "Number formats for model weights: 4 bytes vs 2 bytes per number, so bf16 needs about half the memory."],
-  ["429", "“Too many requests”: the shared pool is busy. Retry after the seconds in the retry-after header."],
+  ["429", "“Too many requests”: your key already has 2 requests running, or the shared pool is busy. Wait the seconds in the retry-after header, then retry."],
 ];
 
 const FAQ: [string, string][] = [
   ["Is it free?", "Yes, for community builders with a key. Please keep load tests short; the pool is shared."],
-  ["Where do I get a key?", "Ask the organizers. Keys are issued per person or app, so misuse can be traced and revoked."],
+  ["Where do I get a key?", "Ask the organizers. Keys are issued per person or app, so misuse can be traced and revoked. A key is valid for 90 days; ask for a new one when it expires."],
+  ["How many requests can I send at once?", "Two per key. A third one at the same time gets a 429 with retry-after: 2. Send requests one after another, or in pairs."],
   ["Why was my first request slow?", "The pool stops compute when idle. The first request resumes or launches a MicroVM; later ones are fast."],
   ["What happens to my text?", "It is processed in memory and not stored or logged. Only status, timing and your key's label are logged."],
 ];
@@ -122,7 +123,7 @@ export default function GetStarted() {
       <h2 className="mb-4 mt-12 text-xl font-bold">Good to know</h2>
       <div className="grid gap-6 md:grid-cols-3">
         <Card title={<span className="flex items-center gap-2"><ShieldAlert size={18} className="text-amber-500" />Busy? You get 429</span>}>
-          <p className="text-sm muted">The pool is small and shared. Wait the seconds in the <code>retry-after</code> header, then try again.</p>
+          <p className="text-sm muted">Each key may run 2 requests at once, and the pool is small and shared. Wait the seconds in the <code>retry-after</code> header, then try again.</p>
         </Card>
         <Card title={<span className="flex items-center gap-2"><Lock size={18} className="text-amber-500" />Your text isn't stored</span>}>
           <p className="text-sm muted">Requests are processed in memory and not logged; only status, timing and your key's label are. Don't send passwords or personal data.</p>
