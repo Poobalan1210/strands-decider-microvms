@@ -1,8 +1,8 @@
-# Video script (final, 2:27)
+# Video script (final, 2:43)
 
 Narrated by Amazon Polly (voice **Matthew**, generative engine), with subtitles on every sentence. It is built by [video/make_story.py](video/make_story.py) from the website captures and the evidence slides; see [video/README.md](video/README.md).
 
-The story: what Strands Decider is, how the review found the issue, how big the issue was, how it was fixed, how that helped, and the twist that the fix itself exposed.
+The story of one fix (H4): what Strands Decider is, a live request, how the review found the issue, how big the issue was, how it was fixed, how that helped, and the twist that the fix itself exposed.
 
 **The problem** (on screen: the poster)
 > Last week, my model took up to nine and a half seconds to answer a question. I thought that was just what AI costs. Then I asked an AI agent to review my build, and it told me I was wrong.
@@ -10,8 +10,11 @@ The story: what Strands Decider is, how the review found the issue, how big the 
 **What it is** (on screen: `c_home`)
 > I run Strands Decider. Developers send it a support message or a review, ask typed questions, and get calibrated answers back. It runs on a small pool of AWS Lambda MicroVMs, so nobody has to host a model themselves.
 
+**Live, right now** (on screen: `s02b_live`)
+> Here it is, live, tonight. A support message goes in. Urgent: yes. Team: billing. The writer: frustrated. With the MicroVM awake, that answer took under two seconds.
+
 **The review** (on screen: `s02_skill`)
-> I ran the Agent Toolkit Well-Architected Review skill in Claude Code. It read all 261 best-practice pages, and checked each one against my code. Six High findings. The one I didn't see coming was H4.
+> I ran the Agent Toolkit Well-Architected Review skill in Claude Code. It read all 261 best-practice pages, and checked each one against my code. Six High findings. The one I didn't see coming was H4. This is the story of that one fix.
 
 **The finding, and how big it was** (on screen: `c_fix_found`, `s03_info`)
 > My model was running in 32-bit floats. Nine gigabytes, on a MicroVM with a four-gigabyte baseline. And my own info endpoint showed the Graviton chip supports bf16. The library was quietly upcasting every weight, because bf16 was slow on a laptop. On Graviton, it isn't. Every request paid for it: almost eight seconds at the median, and sixty-three cents per thousand decisions, on a service I want to keep free.

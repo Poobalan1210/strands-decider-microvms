@@ -77,6 +77,33 @@ def _upcast_torso_for_cpu(self):
     torso.to(torch.float32)</div>
 </div>""", "Sources: /info from a pool MicroVM (review evidence: microvm/app.py) · strands_decider/infer.py (pinned commit)"),
 
+    "s02b_live": ("""
+<div class="eyebrow">Live · the production endpoint · 2026-11-30 18:51 UTC</div>
+<h1>A support message goes in. <em>Typed answers</em> come back.</h1>
+<div class="grid" style="grid-template-columns:1fr 1fr">
+  <div class="card mono" style="font-size:23px;line-height:1.55">POST /v1/systemone   x-api-key: ••••••
+{
+  "state": "Help! My payouts have been
+            failing for 3 days!",
+  "questions": {
+    "is_urgent":   "Does this convey urgency?",
+    "team":        billing | sales | retail,
+    "frustration": calm | frustrated | depressed
+  }
+}</div>
+  <div class="card mono" style="font-size:23px;line-height:1.55">200 OK
+{
+  "is_urgent":   <span class="ok">yes · 0.86</span>,
+  "team":        <span class="ok">billing · 0.78</span>,
+  "frustration": <span class="ok">frustrated · 0.57</span>
+}
+
+round trip   <span class="ok">1.73 s · 1.96 s · 1.97 s</span>
+</div>
+</div>
+<div class="small" style="margin-top:24px">Warm MicroVM, image v8 on Graviton4. The first request after a long idle took 23.6 s while the MicroVM woke up.</div>""",
+     "Source: three requests to the live router URL (key hidden), answers abbreviated from the JSON response"),
+
     "s06_outage": ("""
 <div class="eyebrow">Finding M11 · the outage the review predicted</div>
 <h1>A MicroVM said RUNNING. Its model was not answering.</h1>

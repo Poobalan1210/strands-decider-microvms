@@ -9,6 +9,8 @@ Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https
 > - **Fix:** serve it in bf16. Measured over 3 load-test runs each, with answers unchanged: **p50 latency −52%, memory −54%, estimated cost per 1,000 decisions −68%**.
 > - **Twist:** in bf16 the weights stayed memory-mapped from disk, and the kernel dropped them whenever the MicroVM sat idle. I measured it, found the cause and fixed it; the review's self-healing advice kept users served meanwhile. A re-run of the skill: High findings **6 → 1**.
 
+*This entry is about one recommendation, H4: what the review found, the fix, the measured result, and what the fix uncovered. The rest of the review is summarised briefly at the end.*
+
 ## What I built
 
 Strands Decider is a shared decision model for community builders. Your app sends a piece of text, such as a support message, a review or a form answer, along with typed questions. It gets back calibrated answers:
@@ -73,21 +75,9 @@ Each side is 3 runs of `mvm.py loadtest --clients 6 --requests 6` on the live en
 - The fp32 pool ran on Graviton3 and Graviton4, while the bf16 pool ran on Graviton4 only, so part of the latency gain may come from the chip. The memory saving does not depend on the chip.
 - The cost is an estimate from public pricing.
 
-## The review kept paying off
-
-- **H5, no backup of the API key table.** I turned on point-in-time recovery and Retain policies. Then I restored the table to a new one and compared them: 1 of 1 key and 2 of 2 items came back with identical hashes.
-- **H3, no alarms anywhere.** I added an SNS topic and 7 CloudWatch alarms.
-- **Two hours later, the endpoint went down for real.**
-  - A MicroVM said RUNNING, but the model did not answer.
-  - The new alarms went to ALARM on their own, at 09:26 UTC.
-  - This was exactly finding **M11**, *"health judged by MicroVM state"*.
-  - I built self-healing: the router probes `/health`, replaces a MicroVM that does not answer, and still answers the request. The request that found the dead MicroVM got a **200 in 13.6 s**.
-- **H2, one key could starve everyone.** Each key may now have 2 requests in flight. In a noisy-neighbour test, a quiet key's p90 went from **7.7–68 s to 3.0 s**.
-- **H6, no version control.** The project is now a public repo. CI runs 33 tests, cfn-lint, pip-audit, bandit and gitleaks on every push.
-
 ## What the fix uncovered
 
-Self-healing kept the service up, but it kept having to: 5 MicroVMs stopped answering in one day. Each time, the MicroVM's own log went quiet after launch, as if the process had frozen. So I measured it on a test MicroVM with nothing else touching it:
+Self-healing, which another finding (M11) had prompted, kept the service up, but it kept having to: 5 MicroVMs stopped answering in one day. Each time, the MicroVM's own log went quiet after launch, as if the process had frozen. So I measured it on a test MicroVM with nothing else touching it:
 
 | Idle gap | Process memory before the next request | Next request (model time) |
 |---|---|---|
@@ -106,7 +96,21 @@ Two were still slow (8.2 s and 15.1 s), with the same CPU time as fast requests,
 
 I also stopped new images from going live on their own. The pool is pinned to a checked version, and the pin moves only after the answers and the idle test pass. It now runs the fixed image.
 
-## Running the skill again
+## The rest of the review, briefly
+
+The same review found more, and I fixed the High findings too:
+
+- **H5, no backup of the API key table.** I turned on point-in-time recovery and Retain policies. Then I restored the table to a new one and compared them: 1 of 1 key and 2 of 2 items came back with identical hashes.
+- **H3, no alarms anywhere.** I added an SNS topic and 7 CloudWatch alarms.
+- **Two hours later, the endpoint went down for real.**
+  - A MicroVM said RUNNING, but the model did not answer.
+  - The new alarms went to ALARM on their own, at 09:26 UTC.
+  - This was exactly finding **M11**, *"health judged by MicroVM state"*.
+  - I built self-healing: the router probes `/health`, replaces a MicroVM that does not answer, and still answers the request. The request that found the dead MicroVM got a **200 in 13.6 s**.
+- **H2, one key could starve everyone.** Each key may now have 2 requests in flight. In a noisy-neighbour test, a quiet key's p90 went from **7.7–68 s to 3.0 s**.
+- **H6, no version control.** The project is now a public repo. CI runs 33 tests, cfn-lint, pip-audit, bandit and gitleaks on every push.
+
+### Running the skill again
 
 I ran the same skill again on the changed workload: all 261 pages read again, and 10 of 10 spot-checked pages matched.
 

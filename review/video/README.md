@@ -6,7 +6,7 @@
 - `make_story.py` builds the final story version: the narration with **Amazon Polly** (voice Matthew, generative), subtitles drawn on every sentence, a slow zoom and crossfades on each frame, and the poster as the opening shot. Run it as `python review/video/make_story.py Matthew generative poster.webp` (the poster image is not committed).
 - `make_video.py` (first version) reads each scene's narration with **Amazon Polly** (voice Kajal, neural, en-IN), normalises loudness and assembles a 1080p MP4 with ffmpeg. Each scene lasts exactly as long as its narration.
 
-The narration follows [../VIDEO_SCRIPT.md](../VIDEO_SCRIPT.md). The final video is 2:27, under the 3-minute limit.
+The narration follows [../VIDEO_SCRIPT.md](../VIDEO_SCRIPT.md). The final video is 2:43, under the 3-minute limit.
 
 ```bash
 python3 review/video/build_visuals.py all   # needs Pillow and Brave or Chrome
