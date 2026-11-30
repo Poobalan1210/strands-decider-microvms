@@ -23,8 +23,10 @@ import logging
 import os
 import platform
 import signal
+import sys
 import threading
 import time
+import traceback
 from typing import Any
 
 import uvicorn
@@ -45,6 +47,10 @@ TORCH_THREADS = int(os.environ.get("DECIDER_TORCH_THREADS", "0"))
 # (about 2x the memory). "bf16": keep the checkpoint's bf16 weights (Well-Architected
 # review finding PERF02-BP03). The readout head stays fp32 either way.
 PRECISION = os.environ.get("DECIDER_PRECISION", "fp32")
+
+# An evaluation normally takes about a second. Past this the engine counts as stuck: /health
+# answers 503 so the router replaces the MicroVM, and the stuck thread's stack is logged.
+STUCK_SECONDS = int(os.environ.get("DECIDER_STUCK_SECONDS", "60"))
 
 HOOKS = "/aws/lambda-microvms/runtime/v1"
 
@@ -104,9 +110,32 @@ class Decider:
         self.validation = "not-started"  # not-started -> running -> passed | failed
         self._engine_lock = threading.Lock()
         self._hook_lock = threading.Lock()
+        # Set while an evaluation holds the engine lock: when it started and which thread.
+        self.busy_since: float | None = None
+        self.busy_thread: int | None = None
 
     def start(self) -> None:
         threading.Thread(target=self._load, name="decider-load", daemon=True).start()
+        threading.Thread(target=self._watchdog, name="stuck-watchdog", daemon=True).start()
+
+    def busy_seconds(self) -> float:
+        since = self.busy_since
+        return 0.0 if since is None else time.monotonic() - since
+
+    def busy_stack(self) -> list[str]:
+        """The stack of the thread holding the engine lock, for diagnosing a hang."""
+        frame = sys._current_frames().get(self.busy_thread or -1)
+        return [line.rstrip() for line in traceback.format_stack(frame)][-30:] if frame else []
+
+    def _watchdog(self) -> None:
+        """Log the stuck thread's stack once per hang, so the logs show where it hangs."""
+        logged_for: float | None = None
+        while True:
+            time.sleep(15)
+            since = self.busy_since
+            if since is not None and since != logged_for and self.busy_seconds() > STUCK_SECONDS:
+                logged_for = since
+                log.error("engine stuck for %.0f s; stack:\n%s", self.busy_seconds(), "\n".join(self.busy_stack()))
 
     def _load(self) -> None:
         started = time.perf_counter()
@@ -136,7 +165,11 @@ class Decider:
 
             def evaluate(request: Any) -> Any:
                 with self._engine_lock:
-                    return unlocked(request)
+                    self.busy_since, self.busy_thread = time.monotonic(), threading.get_ident()
+                    try:
+                        return unlocked(request)
+                    finally:
+                        self.busy_since = self.busy_thread = None
 
             engine.evaluate = evaluate
             self.engine = engine
@@ -205,6 +238,9 @@ def platform_info() -> dict[str, Any]:
         "cpus": usable_cpus(),
     }
     info["precision"] = PRECISION
+    info["engine_busy_seconds"] = round(decider.busy_seconds(), 1)
+    if decider.busy_seconds() > 30:
+        info["engine_stack"] = decider.busy_stack()
     torch = __import__("sys").modules.get("torch")
     if torch is not None:
         info["torch"] = torch.__version__
@@ -248,6 +284,16 @@ class PublicAPI:
             return
         if scope["path"] == "/info":
             response = JSONResponse(platform_info())
+        elif scope["path"] == "/health":
+            # Answered here, not by the upstream app: its sync route runs in a thread pool that
+            # requests stuck behind a hung evaluation can exhaust (review finding M11).
+            busy = decider.busy_seconds()
+            if decider.app is None:
+                response = JSONResponse({"status": decider.status}, status_code=503)
+            elif busy > STUCK_SECONDS:
+                response = JSONResponse({"status": "stuck", "engine_busy_seconds": round(busy)}, status_code=503)
+            else:
+                response = JSONResponse({"status": "ok", "model": MODEL_NAME})
         elif decider.app is None:
             response = JSONResponse(
                 {"status": decider.status, "error": decider.error},

@@ -32,7 +32,7 @@ export const project = {
   audience: "AWS User Group Madurai",
   region: "ap-south-1 (Mumbai)",
   model: "strands-decider-2B",
-  repo: "", // public GitHub URL once pushed
+  repo: "https://github.com/Poobalan1210/strands-decider-microvms",
   defaultUrl: "",
 };
 
@@ -42,7 +42,7 @@ export const hackathon = {
   host: "AWS Builder Center",
   url: "https://builder.aws.com/build/hackathons/7a94862a-95ea-37c2-9644-710d158a1316",
   videoUrl: "", // the ≤3 minute video, once uploaded
-  repoUrl: "",  // public GitHub repo, once pushed
+  repoUrl: "https://github.com/Poobalan1210/strands-decider-microvms",
   agent: "Claude Code",
   prompt: "Use the aws-well-architected-review skill from the Agent Toolkit to review this project (infra/router.yaml, router/, microvm/, scripts/mvm.py).",
   recommendation: {
@@ -123,6 +123,9 @@ export const review = {
     { finding: "H4", status: "fixed", title: "Serve the model in bf16 instead of fp32",
       detail: "Memory 8.7 → 4.0 GB, p50 −52%, est. cost per 1k decisions −68%, answers unchanged.",
       evidence: "microvm/Dockerfile, microvm/app.py · review/baseline.txt vs review/after.txt" },
+    { finding: "H2", status: "fixed", title: "One API key can no longer starve the others",
+      detail: "Each key may have 2 requests in flight. Noisy-neighbour test (8 flooding clients): the quiet key's p50 5.3 → 1.4 s, p90 7.7 → 3.0 s.",
+      evidence: "router/router.py (claim_slot) · review/fairness.txt" },
     { finding: "H5", status: "fixed", title: "API key table backed up and protected",
       detail: "Point-in-time recovery on (35 days), DeletionPolicy and UpdateReplacePolicy Retain. A restore to a new table returned every key.",
       evidence: "infra/router.yaml (PoolTable) · review/fixes.md" },
@@ -130,17 +133,17 @@ export const review = {
       detail: "SNS topic plus 7 CloudWatch alarms: 5xx, router exceptions, Lambda errors, throttles, failed launches, lost MicroVMs, slow p90. A forced alarm reached the topic.",
       evidence: "infra/router.yaml (alarms section) · review/fixes.md" },
     { finding: "M11", status: "fixed", title: "Self-healing: replace a MicroVM that stops answering",
-      detail: "Caught live: a MicroVM said RUNNING but its API returned 502. The router now probes /health, terminates it and launches a new one; the same request then got a 200 in 13.6 s.",
-      evidence: "router/router.py (healthy, replace_unhealthy) · router/tests · review/fixes.md" },
+      detail: "Caught live: MicroVMs said RUNNING while their model hung. The router now probes /health, the MicroVM reports itself stuck (503), and the router terminates and replaces it; the request that found a dead one still got a 200 in 13.6 s.",
+      evidence: "router/router.py (healthy, replace_unhealthy) · microvm/app.py (/health, watchdog) · 21 tests · review/fixes.md" },
     { finding: "M12", status: "fixed", title: "Failed MicroVM launches alarm",
       detail: "Launch failures (often the MicroVM memory quota) now raise the launch-failed alarm instead of a log line only.",
       evidence: "infra/router.yaml (LaunchFailedAlarm)" },
     { finding: "M18", status: "fixed", title: "Cost per 1k decisions measured on every load test",
       detail: "loadtest reads MicroVM memory and CPU time and estimates cost from baseline-plus-consumption pricing.",
       evidence: "scripts/mvm.py (estimate_cost, pool_info)" },
-    { finding: "H6", status: "in-progress", title: "Code under version control",
-      detail: "Git history with every change and measurement; the public repo and CI pipeline come next.",
-      evidence: "git log" },
+    { finding: "H6", status: "fixed", title: "Version control, tests and CI",
+      detail: "Public GitHub repo with full history. GitHub Actions runs 21 unit tests, cfn-lint and the website build on every push.",
+      evidence: ".github/workflows/ci.yml · router/tests · microvm/tests" },
   ] as Change[],
   lowCount: 16,
   findings: [
@@ -148,7 +151,7 @@ export const review = {
       title: "Deploys use an administrator IAM user with long-term access keys",
       what: "Every deploy ran from a laptop with a static admin key. A leaked key would expose the whole AWS account.",
       fix: "IAM Identity Center with a deploy-only permission set; deactivate the admin keys." },
-    { id: "H2", severity: "High", pillar: "Reliability", status: "open", bps: ["REL05-BP02", "REL10-BP03", "COST08-BP02", "REL05-BP04"],
+    { id: "H2", severity: "High", pillar: "Reliability", status: "fixed", bps: ["REL05-BP02", "REL10-BP03", "COST08-BP02", "REL05-BP04"],
       title: "No per-key throttle: one key can take the whole pool",
       what: "All keys share one queue and two MicroVMs. One busy client can make everyone else wait or get 429.",
       fix: "Per-key token bucket and in-flight cap in DynamoDB, returning 429 before the shared queue fills." },
@@ -164,7 +167,7 @@ export const review = {
       title: "API key table has no backup or retain policy",
       what: "A stack delete or bad template change would erase every community API key with no way back.",
       fix: "Point-in-time recovery and DeletionPolicy: Retain on the table, plus one restore test." },
-    { id: "H6", severity: "High", pillar: "Operational Excellence", status: "in-progress", bps: ["OPS03-BP01", "OPS03-BP02", "SEC11-BP03", "SEC11-BP05"],
+    { id: "H6", severity: "High", pillar: "Operational Excellence", status: "fixed", bps: ["OPS03-BP01", "OPS03-BP02", "SEC11-BP03", "SEC11-BP05"],
       title: "No version control, pipeline, tests or code review",
       what: "Code and deploys lived on one laptop. A lost machine meant a lost source of truth.",
       fix: "Git and a public GitHub repo, then CI with tests, linting and an OIDC deploy role." },

@@ -50,6 +50,9 @@ MAX_VMS = int(os.environ.get("MAX_VMS", "2"))
 MIN_VMS = int(os.environ.get("MIN_VMS", "1"))
 SCALE_AT = int(os.environ.get("SCALE_AT", "2"))
 MAX_QUEUE = int(os.environ.get("MAX_QUEUE", "8"))
+# Requests one API key may have in flight at once; 0 means no limit. Without it one caller can
+# fill every MicroVM's queue and everyone else waits (review finding H2).
+PER_KEY_INFLIGHT = int(os.environ.get("PER_KEY_INFLIGHT", "2"))
 IDLE_SECONDS = int(os.environ.get("IDLE_SECONDS", "600"))
 # Base MicroVMs can stay running longer than burst ones, so a quiet spell does not leave the
 # next caller waiting on a resume or on memory paged back in from the snapshot.
@@ -60,9 +63,10 @@ LIFETIME = 28800  # the MicroVM maximum, 8 hours
 RETIRE_MARGIN = 1200  # no new requests in a MicroVM's last 20 minutes
 DEATH_MARGIN = 60  # treat a MicroVM as gone a minute before Lambda terminates it
 LEASE_SECONDS = 180  # longer than any request; an orphaned lease lapses after this
-REQUEST_TIMEOUT = 150
+# Requests queue inside a MicroVM (about 1 s each, MAX_QUEUE deep), so a minute means it is stuck.
+REQUEST_TIMEOUT = 60
 COLD_START_TIMEOUT = 120
-HEALTH_TIMEOUT = 15
+HEALTH_TIMEOUT = 10
 # maintain() probes only MicroVMs that served a request this recently, so the probe itself
 # never keeps an idle MicroVM from suspending.
 PROBE_RECENT = 360
@@ -120,6 +124,53 @@ def authenticate(headers: dict[str, str]) -> str | None:
         return None
     _keys[digest] = (str(item["label"]), time.time())
     return str(item["label"])
+
+
+# ---------------------------------------------------------------- per-key fairness
+
+
+def claim_slot(caller: str, lease: str, now: float) -> bool:
+    """Take one of the caller's PER_KEY_INFLIGHT slots, or False when all are in use.
+
+    One item per key holds its leases (id -> expiry), so a slot whose request died with
+    the router simply lapses. A version number makes concurrent claims exact.
+    """
+    if PER_KEY_INFLIGHT <= 0:
+        return True
+    for _ in range(5):
+        item = TABLE.get_item(Key={"pk": "caller", "sk": caller}, ConsistentRead=True).get("Item") or {}
+        leases = {k: int(v) for k, v in (item.get("leases") or {}).items() if int(v) > now}
+        if len(leases) >= PER_KEY_INFLIGHT:
+            return False
+        leases[lease] = int(now) + LEASE_SECONDS
+        version = int(item.get("version", 0))
+        try:
+            TABLE.put_item(
+                Item={"pk": "caller", "sk": caller, "leases": leases, "version": version + 1},
+                ConditionExpression="attribute_not_exists(pk) OR version = :v",
+                ExpressionAttributeValues={":v": version},
+            )
+            return True
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+    return False  # this key is racing itself hard: treat it as over its limit
+
+
+def release_slot(caller: str, lease: str) -> None:
+    if PER_KEY_INFLIGHT <= 0:
+        return
+    try:
+        TABLE.update_item(
+            Key={"pk": "caller", "sk": caller},
+            UpdateExpression="REMOVE leases.#lease SET version = version + :one",
+            ConditionExpression="attribute_exists(pk)",
+            ExpressionAttributeNames={"#lease": lease},
+            ExpressionAttributeValues={":one": 1},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
 
 
 # ---------------------------------------------------------------- pool state
@@ -475,8 +526,8 @@ def serve(method: str, path: str, body: bytes, caller: str) -> dict[str, Any]:
             if healthy(vm):
                 raise
             replace_unhealthy(vm, "request got no answer")
-            if time.time() - started < 30:
-                continue  # little time spent: retry on another or a new MicroVM
+            if time.time() - started < REQUEST_TIMEOUT + 2 * HEALTH_TIMEOUT + 5:
+                continue  # time left within the router's 180 s: retry on another or a new MicroVM
             log(event="request", caller=caller, vm=vm["sk"], queued=queued, status=503,
                 ms=round((time.time() - started) * 1000))
             return respond(503, {"error": "a decider instance stopped answering and is being replaced; retry shortly"},
@@ -536,9 +587,19 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return respond(404, {"error": f"no route {method} {path}", "routes": sorted(f"{m} {p}" for m, p in ROUTES)})
     body = event.get("body") or ""
     raw = base64.b64decode(body) if event.get("isBase64Encoded") else body.encode()
+    slot = uuid.uuid4().hex
+    if not claim_slot(caller, slot, time.time()):
+        log(event="request", caller=caller, status=429, limit="per-key")
+        return respond(
+            429,
+            {"error": f"this API key already has {PER_KEY_INFLIGHT} requests in flight; retry when one finishes"},
+            {"retry-after": "2"},
+        )
     try:
         return serve(method, path, raw, caller)
     except Exception:
         log(event="error", caller=caller, trace=traceback.format_exc())
         log(event="request", caller=caller, status=502)
         return respond(502, {"error": "the router could not reach a decider instance; retry shortly"})
+    finally:
+        release_slot(caller, slot)

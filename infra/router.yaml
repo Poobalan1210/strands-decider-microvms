@@ -62,6 +62,11 @@ Parameters:
     Default: 20
     MinValue: 1
     Description: Reserved concurrency, which caps simultaneous requests through the router.
+  PerKeyInflight:
+    Type: Number
+    Default: 2
+    MinValue: 0
+    Description: Requests one API key may have in flight at once (0 means no limit). Keeps one caller from starving the rest.
   AlertEmail:
     Type: String
     Default: ""
@@ -156,7 +161,6 @@ Resources:
 
   RouterFunction:
     Type: AWS::Lambda::Function
-    DependsOn: RouterLogGroup
     Properties:
       FunctionName: strands-decider-router
       Description: Routes Strands Decider requests to a pool of Lambda MicroVMs.
@@ -186,6 +190,7 @@ Resources:
           IDLE_SECONDS: !Ref IdleSeconds
           BASE_IDLE_SECONDS: !Ref BaseIdleSeconds
           BURST_SUSPENDED_SECONDS: !Ref BurstSuspendedSeconds
+          PER_KEY_INFLIGHT: !Ref PerKeyInflight
 
   RouterUrl:
     Type: AWS::Lambda::Url

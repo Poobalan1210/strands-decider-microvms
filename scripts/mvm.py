@@ -807,6 +807,7 @@ def cmd_router(ctx: Ctx, args: argparse.Namespace) -> None:
             "BurstSuspendedSeconds": int(args.burst_suspended_minutes * 60),
             "RouterConcurrency": args.concurrency,
             "AlertEmail": args.alert_email,
+            "PerKeyInflight": args.per_key_inflight,
         },
     )
     say(f"\nURL: {outputs['Url']}")
@@ -910,6 +911,59 @@ def estimate_cost(before: dict[str, dict[str, Any]], after: dict[str, dict[str, 
             "total": baseline + extra_cpu + extra_mem + router}
 
 
+def cmd_fairness(ctx: Ctx, args: argparse.Namespace) -> None:
+    """Noisy neighbour test (review finding H2): one key floods the endpoint while a second,
+    quiet key sends one request at a time. Reports what the quiet key experiences."""
+    url = stack_outputs(ctx)["Url"]
+    noisy = args.noisy_key or os.environ.get("DECIDER_API_KEY")
+    quiet = args.quiet_key or os.environ.get("DECIDER_API_KEY_B")
+    if not noisy or not quiet:
+        raise SystemExit("pass --noisy-key and --quiet-key, or set DECIDER_API_KEY and DECIDER_API_KEY_B")
+    state, questions = README_REQUEST["state"], README_REQUEST["questions"]
+    Decider(url, api_key=quiet).ask(state, questions)  # wake the pool first
+    say(f"{args.noisy_clients} noisy clients on key A for {args.seconds} s; key B sends one request at a time")
+    stop = time.time() + args.seconds
+
+    def noisy_client(_: int) -> list[int]:
+        decider, out = Decider(url, api_key=noisy), []
+        while time.time() < stop:
+            try:
+                decider.ask(state, questions)
+                out.append(200)
+            except DeciderError as exc:
+                out.append(exc.status or 0)
+                if exc.status == 429:
+                    time.sleep(0.5)
+        return out
+
+    def quiet_client() -> list[tuple[float | None, int]]:
+        decider, out = Decider(url, api_key=quiet), []
+        time.sleep(3)  # let the noisy clients fill the queues first
+        while time.time() < stop:
+            try:
+                decider.ask(state, questions)
+                out.append((decider.last_round_trip_ms, 200))
+            except DeciderError as exc:
+                out.append((None, exc.status or 0))
+            time.sleep(1)
+        return out
+
+    with ThreadPoolExecutor(args.noisy_clients + 1) as pool:
+        noisy_runs = [pool.submit(noisy_client, i) for i in range(args.noisy_clients)]
+        quiet_run = pool.submit(quiet_client)
+        noisy_codes = [code for f in noisy_runs for code in f.result()]
+        quiet_results = quiet_run.result()
+
+    def counts(codes: list[int]) -> dict[int, int]:
+        return {c: codes.count(c) for c in sorted(set(codes))}
+
+    say(f"  key A (noisy): {len(noisy_codes)} requests, status counts {counts(noisy_codes)}")
+    rtt = sorted(r for r, code in quiet_results if code == 200 and r is not None)
+    say(f"  key B (quiet): {len(quiet_results)} requests, status counts {counts([c for _, c in quiet_results])}")
+    if rtt:
+        say(f"  key B round trip p50 {rtt[len(rtt) // 2]:.0f} ms, p90 {rtt[int(len(rtt) * 0.9)]:.0f} ms, max {rtt[-1]:.0f} ms")
+
+
 def cmd_loadtest(ctx: Ctx, args: argparse.Namespace) -> None:
     url = stack_outputs(ctx)["Url"]
     key = args.key or os.environ.get("DECIDER_API_KEY")
@@ -987,6 +1041,8 @@ def main() -> None:
                    help="the same for base MicroVMs; up to 480 keeps one warm through event hours")
     p.add_argument("--burst-suspended-minutes", type=float, default=30, help="terminate burst MicroVMs after this long suspended")
     p.add_argument("--concurrency", type=int, default=20, help="router reserved concurrency (simultaneous requests)")
+    p.add_argument("--per-key-inflight", type=int, default=2,
+                   help="requests one API key may have in flight at once; 0 for no limit")
     p.add_argument("--alert-email", default=os.environ.get("DECIDER_ALERT_EMAIL", ""),
                    help="email subscribed to the alarm topic (default: $DECIDER_ALERT_EMAIL; empty for none)")
     p.set_defaults(func=cmd_router)
@@ -998,6 +1054,13 @@ def main() -> None:
 
     p = sub.add_parser("pool", help="MicroVMs behind the shared URL")
     p.set_defaults(func=cmd_pool)
+
+    p = sub.add_parser("fairness", help="noisy neighbour test: does one key starve another?")
+    p.add_argument("--noisy-key", help="flooding key (default: $DECIDER_API_KEY)")
+    p.add_argument("--quiet-key", help="key sending one request at a time (default: $DECIDER_API_KEY_B)")
+    p.add_argument("--noisy-clients", type=int, default=8)
+    p.add_argument("--seconds", type=int, default=60)
+    p.set_defaults(func=cmd_fairness)
 
     p = sub.add_parser("loadtest", help="concurrent requests through the shared URL")
     p.add_argument("--key", help="API key (default: $DECIDER_API_KEY)")

@@ -1,0 +1,45 @@
+# Checks every push and pull request (review finding H6: no pipeline or tests).
+# Nothing here touches AWS: deploys stay a deliberate `scripts/mvm.py` step.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install test dependencies (pinned to what the router and the MicroVM run)
+        run: pip install botocore==1.43.111 fastapi==0.143.0 starlette==1.7.0 pydantic==2.14.0 httpx==0.28.1 uvicorn==0.54.0 cfn-lint
+      - name: Router tests (self-healing, per-key limit)
+        run: python -m unittest discover router/tests -v
+      - name: MicroVM tests (own /health, stuck detection)
+        run: python -m unittest discover microvm/tests -v
+      - name: Every Python file compiles
+        run: python -m compileall -q router microvm scripts client
+      - name: Lint the CloudFormation template
+        run: cfn-lint infra/router.yaml
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Type-check and build the website
+        run: npm run build

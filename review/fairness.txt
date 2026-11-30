@@ -1,0 +1,12 @@
+# H2 noisy-neighbour test: mvm.py fairness --seconds 60 (8 noisy clients on key A, key B one request at a time)
+# before: mvm.py router --per-key-inflight 0 (no limit, the old behaviour)
+8 noisy clients on key A for 60 s; key B sends one request at a time
+  key A (noisy): 89 requests, status counts {200: 89}
+  key B (quiet): 10 requests, status counts {200: 10}
+  key B round trip p50 5276 ms, p90 7653 ms, max 7653 ms
+
+# after: mvm.py router --per-key-inflight 2
+8 noisy clients on key A for 60 s; key B sends one request at a time
+  key A (noisy): 87 requests, status counts {200: 38, 429: 49}
+  key B (quiet): 11 requests, status counts {200: 11}
+  key B round trip p50 1433 ms, p90 3008 ms, max 36176 ms
