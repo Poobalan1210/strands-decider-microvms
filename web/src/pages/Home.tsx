@@ -80,13 +80,13 @@ export default function Home() {
         </ul>
       </Card>
 
-      <Link to="/hackathon" className="group flex flex-wrap items-center gap-4 rounded-2xl border border-amber-300/60 bg-amber-50 px-6 py-5 transition hover:border-amber-400 dark:border-amber-400/30 dark:bg-amber-400/10">
+      <Link to="/review" className="group flex flex-wrap items-center gap-4 rounded-2xl border border-amber-300/60 bg-amber-50 px-6 py-5 transition hover:border-amber-400 dark:border-amber-400/30 dark:bg-amber-400/10">
         <Trophy className="text-amber-500" size={26} />
         <div className="flex-1">
           <div className="font-semibold">Reviewed by an AI agent, then improved</div>
           <div className="text-sm muted">The Agent Toolkit Well-Architected Review skill read {review.bpsRead} best practices and found {s.High} High findings. See what we fixed and the measured before and after.</div>
         </div>
-        <span className="inline-flex items-center gap-1 text-sm font-semibold text-amber-700 dark:text-amber-300">Hackathon case study <ArrowRight size={16} className="transition group-hover:translate-x-0.5" /></span>
+        <span className="inline-flex items-center gap-1 text-sm font-semibold text-amber-700 dark:text-amber-300">See the review <ArrowRight size={16} className="transition group-hover:translate-x-0.5" /></span>
       </Link>
     </div>
   );

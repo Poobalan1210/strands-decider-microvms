@@ -86,6 +86,14 @@ export const results = {
   ] as Metric[],
 };
 
+export interface Change {
+  finding: string;      // finding id
+  title: string;        // what we did
+  detail: string;
+  evidence: string;     // where to verify it
+  status: Status;
+}
+
 export const review = {
   skill: "Agent Toolkit Well-Architected Review skill",
   date: "2026-11-29",
@@ -94,16 +102,34 @@ export const review = {
   totals: { implemented: 44, partial: 99, notImplemented: 27, notApplicable: 17, cannotDetermine: 29 },
   severity: {
     before: { Critical: 0, High: 6, Medium: 18, Low: 16 } as Record<Severity, number>,
-    after: null as Record<Severity, number> | null,
+    after: null as Record<Severity, number> | null, // from review/after.md once the skill is re-run
+  },
+  // Second run of the skill (review/after.md). Null until it has run.
+  rerun: {
+    date: null as string | null,
+    maturity: null as number | null,
+    totals: null as { implemented: number; partial: number; notImplemented: number; notApplicable: number; cannotDetermine: number } | null,
   },
   pillars: [
-    { name: "Operational Excellence", short: "OPS", score: 2, strength: "All operations scripted in one CLI", gap: "No alarms, no version control or pipeline, no KPIs" },
-    { name: "Security", short: "SEC", score: 3, strength: "Managed stack, scoped roles, hashed keys, encryption by default", gap: "Long-term admin keys for deploys; keys never expire; no WAF" },
-    { name: "Reliability", short: "REL", score: 3, strength: "Stateless router, self-healing pool, conditional writes", gap: "No backup of the key table, no alarms, no per-key throttle" },
-    { name: "Performance Efficiency", short: "PERF", score: 3, strength: "Snapshot warm start, caching, Graviton", gap: "fp32 model on a 4 GB baseline; no performance KPIs" },
-    { name: "Cost Optimization", short: "COST", score: 4, strength: "Pay-per-use everywhere, idle suspend, Graviton", gap: "Cost model covered MicroVM compute only" },
-    { name: "Sustainability", short: "SUS", score: 3, strength: "Graviton, idle suspend, weights next to compute", gap: "fp32 precision, no resource-per-decision metric" },
+    { name: "Operational Excellence", short: "OPS", score: 2, scoreAfter: null as number | null, strength: "All operations scripted in one CLI", gap: "No alarms, no version control or pipeline, no KPIs" },
+    { name: "Security", short: "SEC", score: 3, scoreAfter: null as number | null, strength: "Managed stack, scoped roles, hashed keys, encryption by default", gap: "Long-term admin keys for deploys; keys never expire; no WAF" },
+    { name: "Reliability", short: "REL", score: 3, scoreAfter: null as number | null, strength: "Stateless router, self-healing pool, conditional writes", gap: "No backup of the key table, no alarms, no per-key throttle" },
+    { name: "Performance Efficiency", short: "PERF", score: 3, scoreAfter: null as number | null, strength: "Snapshot warm start, caching, Graviton", gap: "fp32 model on a 4 GB baseline; no performance KPIs" },
+    { name: "Cost Optimization", short: "COST", score: 4, scoreAfter: null as number | null, strength: "Pay-per-use everywhere, idle suspend, Graviton", gap: "Cost model covered MicroVM compute only" },
+    { name: "Sustainability", short: "SUS", score: 3, scoreAfter: null as number | null, strength: "Graviton, idle suspend, weights next to compute", gap: "fp32 precision, no resource-per-decision metric" },
   ],
+  // What we changed because of the review, tied to findings.
+  changes: [
+    { finding: "H4", status: "fixed", title: "Serve the model in bf16 instead of fp32",
+      detail: "Memory 8.7 → 4.0 GB, p50 −52%, est. cost per 1k decisions −68%, answers unchanged.",
+      evidence: "microvm/Dockerfile, microvm/app.py · review/baseline.txt vs review/after.txt" },
+    { finding: "M18", status: "fixed", title: "Cost per 1k decisions measured on every load test",
+      detail: "loadtest reads MicroVM memory and CPU time and estimates cost from baseline-plus-consumption pricing.",
+      evidence: "scripts/mvm.py (estimate_cost, pool_info)" },
+    { finding: "H6", status: "in-progress", title: "Code under version control",
+      detail: "Git history with every change and measurement; the public repo and CI pipeline come next.",
+      evidence: "git log" },
+  ] as Change[],
   lowCount: 16,
   findings: [
     { id: "H1", severity: "High", pillar: "Security", status: "open", bps: ["SEC02-BP02", "SEC02-BP04", "FND02-BP03", "FND02-BP05"],
