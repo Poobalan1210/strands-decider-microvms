@@ -77,6 +77,48 @@ def _upcast_torso_for_cpu(self):
     torso.to(torch.float32)</div>
 </div>""", "Sources: /info from a pool MicroVM (review evidence: microvm/app.py) · strands_decider/infer.py (pinned commit)"),
 
+    "s01_arch": ("""
+<div class="eyebrow">What I built · a hosted provider for Strands Decider models</div>
+<h1>One URL. A router. A pool of <em>Lambda MicroVMs</em>.</h1>
+<div style="display:grid;grid-template-columns:1fr 70px 1.15fr 70px 1.5fr;align-items:center;gap:0;margin-top:20px">
+  <div class="card" style="text-align:center;padding:40px 24px"><div style="font-size:38px;font-weight:800">Your app</div>
+    <div class="small" style="margin-top:12px">text + typed questions<br>over HTTPS, with an API key</div></div>
+  <div style="font-size:54px;text-align:center;color:#fbbf24">→</div>
+  <div class="card" style="text-align:center;padding:34px 24px;border-color:#6366f1"><div style="font-size:36px;font-weight:800">Router Lambda</div>
+    <div class="small" style="margin-top:12px">checks the key · 2 requests per key<br>picks a MicroVM · replaces a dead one</div>
+    <div class="mono" style="margin-top:18px;font-size:21px;color:#cbd5e1;border:1px solid #23304d;border-radius:12px;padding:10px">DynamoDB: keys, pool, leases</div></div>
+  <div style="font-size:54px;text-align:center;color:#fbbf24">→</div>
+  <div class="card" style="padding:30px 28px"><div style="font-size:36px;font-weight:800;text-align:center">MicroVM pool · Graviton</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:20px">
+      <div class="card" style="padding:20px;border-color:#fbbf24;text-align:center"><div style="font-size:27px;font-weight:700">base MicroVM</div><div class="small">model already in memory<br>from the snapshot</div></div>
+      <div class="card" style="padding:20px;border-style:dashed;text-align:center"><div style="font-size:27px;font-weight:700">burst MicroVM</div><div class="small">launched on demand</div></div>
+    </div>
+    <div class="small" style="margin-top:18px;text-align:center">idle MicroVMs suspend: no compute bill while quiet</div></div>
+</div>
+<div class="small" style="margin-top:40px;font-size:25px">Developers send a support message, a review or a form answer, ask typed questions, and get calibrated answers back. Nobody hosts a 2B-parameter model themselves.</div>""",
+     "Source: infra/router.yaml, router/router.py, microvm/app.py"),
+
+    "s05_results": ("""
+<div class="eyebrow">The result · H4 fixed · same load test, 3 runs each, median</div>
+<h1>Twice as fast. <em>Three times cheaper.</em> Same answers.</h1>
+<table style="font-size:32px">
+  <tr><th style="width:30%"></th><th style="width:44%">fp32 (before) → bf16 (after)</th><th>Change</th></tr>
+  <tr><td>p50 round trip</td><td><div style="display:flex;flex-direction:column;gap:8px">
+      <div style="height:22px;width:100%;background:#475569;border-radius:11px"></div>
+      <div style="height:22px;width:48%;background:#34d399;border-radius:11px"></div></div>
+      <div class="small">7.7 s → 3.7 s</div></td><td class="ok big" style="font-size:56px">−52%</td></tr>
+  <tr><td>Model memory</td><td><div style="display:flex;flex-direction:column;gap:8px">
+      <div style="height:22px;width:100%;background:#475569;border-radius:11px"></div>
+      <div style="height:22px;width:46%;background:#34d399;border-radius:11px"></div></div>
+      <div class="small">8.7 GB → 4.0 GB</div></td><td class="ok big" style="font-size:56px">−54%</td></tr>
+  <tr><td>Cost per 1,000 decisions</td><td><div style="display:flex;flex-direction:column;gap:8px">
+      <div style="height:22px;width:100%;background:#475569;border-radius:11px"></div>
+      <div style="height:22px;width:32%;background:#34d399;border-radius:11px"></div></div>
+      <div class="small">$0.629 → $0.202 (estimate)</div></td><td class="ok big" style="font-size:56px">−68%</td></tr>
+</table>
+<div class="small" style="margin-top:22px">Answers unchanged: every probability within 0.006. The fp32 pool ran on Graviton3 and 4, the bf16 pool on Graviton4 only, so part of the latency gain may be the chip; memory does not depend on it.</div>""",
+     "Source: review/baseline.txt (fp32) and review/after.txt (bf16), python scripts/mvm.py loadtest --clients 6 --requests 6"),
+
     "s02b_live": ("""
 <div class="eyebrow">Live · the production endpoint · 2026-11-30 18:51 UTC</div>
 <h1>A support message goes in. <em>Typed answers</em> come back.</h1>

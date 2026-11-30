@@ -1,8 +1,10 @@
-# Well-Architected review → bf16 on Lambda MicroVMs: −52% p50 latency, −68% cost, and the hidden bug it exposed
+# An AI agent reviewed my build. It got twice as fast, three times cheaper, and the fix exposed a bug I'd never have found.
 
-**The review said my model was too big. Shrinking it exposed a bug I would never have found.**
+**Strands Decider, a hosted provider for Strands Decider models on AWS Lambda MicroVMs, reviewed by the AWS Agent Toolkit Well-Architected Review skill.**
 
 Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https://d3icqfxjp9q43w.cloudfront.net/ · Video (3 min): VIDEO_LINK
+
+![The review said my model was too big. Shrinking it exposed a bug I would never have found.](images/01-poster.png)
 
 > **Summary**
 > - **What I built.** Strands Decider models had no hosted model provider, so I built one: a shared endpoint on AWS Lambda MicroVMs that suspends when idle.
@@ -30,6 +32,8 @@ Hosting the model is the part most builders cannot do, so I host it once for eve
 - A router Lambda that checks the key and picks a MicroVM.
 - A small pool of **AWS Lambda MicroVMs** on Graviton. Each one starts from a snapshot with the model already loaded, and suspends when idle.
 
+![Architecture: your app, a router Lambda with DynamoDB, and a pool of Lambda MicroVMs on Graviton](images/02-architecture.png)
+
 I built it in a weekend. It worked, and I thought it was solid.
 
 ## Running the skill
@@ -51,6 +55,8 @@ Most of the High findings were things I half expected, such as alarms and backup
 - A Lambda MicroVM's baseline is 4 GB. Memory above the baseline is billed while in use, so every request burst past it.
 - The review spotted that my own `/info` endpoint already reported **bf16 support on the Graviton host**, and that the checkpoint ships in bf16.
 - It quoted the anti-pattern *"Implementing unnecessarily high precision for all operations regardless of user needs"* (SUS02-BP03).
+
+![Finding H4: fp32 (about 9 GB) on a 4 GB baseline, while /info shows the Graviton CPU supports bf16](images/03-finding.png)
 
 **Why I chose it:**
 1. **It hits every user on every request.** Latency is what a room full of builders feels, and cost per decision decides whether I can keep the service free.
@@ -75,6 +81,8 @@ Each side is 3 runs of `mvm.py loadtest --clients 6 --requests 6` on the live en
 | Est. cost per 1k decisions | $0.629 | $0.202 | **−68%** |
 | Answers on the validation request | urgent 0.858, billing 0.773 | urgent 0.857, billing 0.779 | within 0.006 |
 
+![Before and after: p50 7.7 s to 3.7 s, memory 8.7 GB to 4.0 GB, cost per 1,000 decisions $0.629 to $0.202](images/04-results.png)
+
 **Caveats:**
 - The fp32 pool ran on Graviton3 and Graviton4, while the bf16 pool ran on Graviton4 only, so part of the latency gain may come from the chip. The memory saving does not depend on the chip.
 - The cost is an estimate from public pricing.
@@ -88,6 +96,8 @@ Self-healing, which another finding (M11) had prompted, kept the service up, but
 | 1 minute | 3.53 GB | 2.1 s |
 | 3 minutes | **2.26 GB** | **19.1 s** |
 | 5 minutes | **1.07 GB** | **15.4 s** |
+
+![Idle gaps: old image memory fell to 1.07 GB and the next request took 15-19 s; fixed image holds 4.6 GB, about 2 s](images/05-idle-memory.png)
 
 Memory was leaving the process while it sat idle, and the next request paid to bring it back. That pointed to pages backed by files, and to the cause.
 - In bf16 the checkpoint's dtype already matches, so the loader hands back tensors that are still **memory-mapped from the safetensors files**.
@@ -111,6 +121,8 @@ The same review found more, and I fixed the High findings too:
   - The new alarms went to ALARM on their own, at 09:26 UTC.
   - This was exactly finding **M11**, *"health judged by MicroVM state"*.
   - I built self-healing: the router probes `/health`, replaces a MicroVM that does not answer, and still answers the request. The request that found the dead MicroVM got a **200 in 13.6 s**.
+![The outage: alarms at 09:26 UTC, then self-healing answered the request in 13.6 s](images/06-outage.png)
+
 - **H2, one key could starve everyone.** Each key may now have 2 requests in flight. In a noisy-neighbour test, a quiet key's p90 went from **7.7–68 s to 3.0 s**.
 - **H6, no version control.** The project is now a public repo. CI runs 33 tests, cfn-lint, pip-audit, bandit and gitleaks on every push.
 
@@ -154,6 +166,8 @@ Then I worked on review 2's own findings:
 - **The finding counts are not like for like.** Review 2 judged more practices and the account itself, so some findings are new rather than regressions. I compare High findings and High-risk gaps (9 → 1 across the workload pillars), not the totals.
 
 ## Check it yourself
+
+![A live request: a support message in, typed answers out in under 2 seconds](images/07-live.png)
 
 - **Try the live model:** the website Playground, then **Use the demo key**. The key allows 2 requests at a time and expires on 2026-12-19. The first answer after a quiet spell can take up to about 25 s while a MicroVM wakes; then about 2 s.
 - **Every number, with where it came from:** [`review/fixes.md`](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/fixes.md). Raw load tests: [`review/baseline.txt`](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/baseline.txt) (fp32) and [`review/after.txt`](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/after.txt) (bf16).

@@ -24,7 +24,7 @@ SCENES = [
      "Then I asked an AI agent to review my build, and it told me I was wrong.", ["POSTER"]),
     ("Strands Decider models had no hosted provider. To use one, you had to run the model yourself. So I built one. "
      "Developers send it a support message or a review, ask typed questions, and get calibrated answers back, "
-     "from a small pool of AWS Lambda MicroVMs.", ["c_home"]),
+     "from a small pool of AWS Lambda MicroVMs.", ["c_home", "s01_arch"]),
     ("Here it is, live, tonight. A support message goes in. Urgent: yes. Team: billing. The writer: frustrated. "
      "With the MicroVM awake, that answer took under two seconds.", ["s02b_live"]),
     ("I ran the AWS Agent Toolkit Well-Architected Review skill in Claude Code. It read all 261 best-practice pages, and checked each one against my code. "
@@ -36,7 +36,7 @@ SCENES = [
     ("The fix was small. I kept the checkpoint's bf16 weights, rebuilt the image, and taught my load test to measure cost.", ["c_fix_changed"]),
     ("Same load test, three runs each. Median latency, down fifty-two percent. Memory, down fifty-four. Cost per thousand decisions, down sixty-eight. "
      "And the answers didn't change. For a developer calling it, an answer now comes back in under four seconds, instead of almost eight.",
-     ["c_fix_metrics", "c_review_counts"]),
+     ["s05_results"]),
     ("The review also said I had no alarms. Two hours after I added them, they fired. A MicroVM said it was running, but it wasn't answering anyone. "
      "Another finding had warned me, so I built self-healing: replace the dead MicroVM, and still answer the request.", ["s06_outage"]),
     ("But MicroVMs kept going quiet. Five in one day. So I measured. After three idle minutes, the model's memory had shrunk by over a gigabyte, "
@@ -47,6 +47,11 @@ SCENES = [
     ("The review didn't just make my build faster and cheaper. It showed me where to look. And measuring showed me when to keep looking.",
      ["s09_close"]),
 ]
+
+# A chapter label on every scene, so the story's structure is visible.
+CHAPTERS = ["The problem", "What I built", "Live, right now", "The review", "The finding", "The fix", "The result",
+            "The outage", "The twist", "The review, again", "The lesson"]
+LABEL_FONT = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 30)
 
 SAY = [(r"\bbf16\b", "B F 16"), (r"\bMicroVMs\b", "micro V Ms"), (r"\bMicroVM\b", "micro V M"), (r"\bH4\b", "H 4"),
        (r"\b261\b", "two hundred and sixty-one")]
@@ -78,12 +83,29 @@ def load(name: str, poster: Path | None) -> Image.Image:
     return im.crop((x, y, x + W, y + H))
 
 
+BAND = 72  # a dark band across the top holds the chapter label, so it never covers content
+INNER_W, INNER_H = round((H - BAND) * W / H), H - BAND
+
+
 def zoomed(im: Image.Image, t: float) -> Image.Image:
-    """Slow push-in: 1.00 -> 1.06 over the shot (t in 0..1)."""
+    """Slow push-in: 1.00 -> 1.06 over the shot (t in 0..1), shown below the chapter band."""
     z = 1.0 + 0.06 * t
     cw, ch = W / z, H / z
     x, y = (W - cw) / 2, (H - ch) / 2
-    return im.resize((W, H), Image.BICUBIC, box=(x, y, x + cw, y + ch))
+    inner = im.resize((INNER_W, INNER_H), Image.BICUBIC, box=(x, y, x + cw, y + ch))
+    frame = Image.new("RGB", (W, H), (7, 10, 22))
+    frame.paste(inner, ((W - INNER_W) // 2, BAND))
+    return frame
+
+
+def chapter(frame: Image.Image, n: int) -> Image.Image:
+    draw = ImageDraw.Draw(frame, "RGBA")
+    text = f"{n + 1} · {CHAPTERS[n]}"
+    w = draw.textlength(text, font=LABEL_FONT)
+    x0 = (W - INNER_W) // 2
+    draw.rounded_rectangle((x0, 12, x0 + w + 40, 12 + 50), radius=25, fill=(251, 191, 36, 255))
+    draw.text((x0 + 20, 19), text, font=LABEL_FONT, fill=(11, 16, 32, 255))
+    return frame
 
 
 def caption(frame: Image.Image, text: str) -> Image.Image:
@@ -135,7 +157,7 @@ def main() -> None:
             c += d
         per = length / len(images)
         for k, img in enumerate(images):
-            timeline.append((t0 + k * per, t0 + (k + 1) * per, img))
+            timeline.append((t0 + k * per, t0 + (k + 1) * per, img, i))
         audio_parts.append((mp3, t0, caps))
         t0 += length
     total = t0
@@ -161,16 +183,16 @@ def main() -> None:
     fade = 0.45
     for f in range(int(total * FPS)):
         t = f / FPS
-        idx = next(i for i, (s, e, _) in enumerate(timeline) if s <= t < e or i == len(timeline) - 1)
-        s, e, name = timeline[idx]
+        idx = next(i for i, (s, e, _, _) in enumerate(timeline) if s <= t < e or i == len(timeline) - 1)
+        s, e, name, scene = timeline[idx]
         img = cache.setdefault(name, load(name, poster))
         frame = zoomed(img, (t - s) / max(e - s, 0.01))
         if idx + 1 < len(timeline) and e - t < fade:  # crossfade into the next shot
-            ns, ne, nname = timeline[idx + 1]
+            ns, ne, nname, _ = timeline[idx + 1]
             nimg = cache.setdefault(nname, load(nname, poster))
             frame = Image.blend(frame, zoomed(nimg, 0.0), 1 - (e - t) / fade)
         text = next((c for (cs, ce, c) in all_caps if cs <= t < ce), "")
-        enc.stdin.write(caption(frame, text).tobytes())
+        enc.stdin.write(caption(chapter(frame, scene), text).tobytes())
     enc.stdin.close()
     enc.wait()
     print(f"-> {out} ({duration(out):.1f} s)")
