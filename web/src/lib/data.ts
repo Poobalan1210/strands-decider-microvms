@@ -38,6 +38,7 @@ export const project = {
   model: "strands-decider-2B",
   repo: "https://github.com/Poobalan1210/strands-decider-microvms",
   site: "https://d3icqfxjp9q43w.cloudfront.net/",
+  video: "https://youtu.be/lHJs-PfKZ5c",
   defaultUrl: "",
 };
 

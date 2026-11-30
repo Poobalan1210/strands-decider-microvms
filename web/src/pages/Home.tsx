@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Braces, Gauge, Lock, MoonStar, RefreshCw, Server, ShieldCheck, Zap } from "lucide-react";
+import { ArrowRight, Braces, Gauge, Lock, MoonStar, PlayCircle, RefreshCw, Server, ShieldCheck, Zap } from "lucide-react";
 import { Badge, Card } from "../components/ui";
 import { project, review } from "../lib/data";
 
@@ -54,6 +54,7 @@ export default function Home() {
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to="/playground" className="btn bg-amber-400 text-ink-950 hover:bg-amber-300">Try it now <ArrowRight size={16} /></Link>
             <Link to="/docs" className="btn border border-white/20 text-white hover:bg-white/10">Read the docs</Link>
+            <a href={project.video} target="_blank" rel="noreferrer" className="btn border border-white/20 text-white hover:bg-white/10"><PlayCircle size={16} />Watch the video</a>
           </div>
           <div className="mt-8 rounded-xl border border-white/10 bg-white/5 p-4 font-mono text-[13px] text-slate-200">
             <span className="text-slate-400">"Help! My payouts have been failing for 3 days!"</span><br />

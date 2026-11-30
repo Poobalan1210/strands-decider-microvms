@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CheckCircle2, CircleDashed, ExternalLink, FileText, Github, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, CircleDashed, ExternalLink, FileText, Github, PlayCircle, ShieldCheck, Sparkles } from "lucide-react";
 import { Badge, Card, cx, sevTone, statusTone } from "../components/ui";
 import { delta } from "../components/Metric";
 import { STATUS_LABEL, chosen, project, repoFile, results, review, reviewRun, type Change, type Severity } from "../lib/data";
@@ -65,6 +65,7 @@ export default function ReviewOverview() {
           </div>
           <div className="mt-6 flex flex-wrap gap-2 [&_.btn-ghost]:border-white/15 [&_.btn-ghost]:bg-white/5 [&_.btn-ghost]:text-white">
             <Link to="/playground" className="btn bg-amber-400 text-ink-950 hover:bg-amber-300"><Sparkles size={16} />Try it live (no key needed)</Link>
+            <LinkButton href={project.video} icon={<PlayCircle size={16} />}>Watch the video (2:46)</LinkButton>
             <LinkButton href={project.repo} icon={<Github size={16} />}>Code on GitHub</LinkButton>
             {reviewRun.reports.map((r) => <LinkButton key={r.path} href={repoFile(r.path)} icon={<FileText size={16} />}>{r.label}</LinkButton>)}
           </div>

@@ -2,7 +2,7 @@
 
 **A hosted provider for Strands Decider models on AWS Lambda MicroVMs, reviewed with the AWS Agent Toolkit Well-Architected Review skill.**
 
-Code: https://github.com/Poobalan1210/strands-decider-microvms · Website and live demo: https://d3icqfxjp9q43w.cloudfront.net/ · Video (3 min): VIDEO_LINK
+Code: https://github.com/Poobalan1210/strands-decider-microvms · Website and live demo: https://d3icqfxjp9q43w.cloudfront.net/ · Video (2:46): https://youtu.be/lHJs-PfKZ5c
 
 ![The review said my model was too big. Shrinking it exposed a bug I would never have found.](images/01-poster.png)
 
