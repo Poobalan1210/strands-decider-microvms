@@ -282,7 +282,7 @@ Resources:
     Type: AWS::Logs::MetricFilter
     Properties:
       LogGroupName: !Ref RouterLogGroup
-      FilterPattern: '{ $.event = "forget" && $.reason = "terminated" }'
+      FilterPattern: '{ $.event = "forget" && ($.reason = "terminated" || $.reason = "unhealthy") }'
       MetricTransformations:
         - {MetricNamespace: StrandsDecider, MetricName: MicrovmLost, MetricValue: "1", DefaultValue: 0}
 
@@ -338,7 +338,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub "${AWS::StackName}-microvm-lost"
-      AlarmDescription: A pool MicroVM disappeared mid-request and the router dropped it.
+      AlarmDescription: A pool MicroVM disappeared or stopped answering, and the router replaced it.
       Namespace: StrandsDecider
       MetricName: MicrovmLost
       Statistic: Sum

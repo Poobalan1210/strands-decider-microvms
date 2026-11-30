@@ -62,6 +62,10 @@ DEATH_MARGIN = 60  # treat a MicroVM as gone a minute before Lambda terminates i
 LEASE_SECONDS = 180  # longer than any request; an orphaned lease lapses after this
 REQUEST_TIMEOUT = 150
 COLD_START_TIMEOUT = 120
+HEALTH_TIMEOUT = 15
+# maintain() probes only MicroVMs that served a request this recently, so the probe itself
+# never keeps an idle MicroVM from suspending.
+PROBE_RECENT = 360
 API_PORT = 8080
 ROUTES = {("POST", "/v1/systemone"), ("GET", "/health")}
 GONE = {"TERMINATING", "TERMINATED"}
@@ -418,14 +422,46 @@ def forward(vm: dict[str, Any], method: str, path: str, body: bytes) -> tuple[in
     raise AssertionError("unreachable")
 
 
+def healthy(vm: dict[str, Any]) -> bool:
+    """GET /health straight to the MicroVM. A MicroVM can report RUNNING while its model API
+    no longer answers (review finding M11); only a real request shows that."""
+    for attempt in (1, 2):
+        request = urllib.request.Request(
+            f"https://{vm['endpoint']}/health",
+            headers={"X-aws-proxy-auth": token_for(vm["sk"], fresh=attempt == 2)},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=HEALTH_TIMEOUT) as response:
+                return response.status == 200
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403 and attempt == 1:
+                continue
+            return False
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            return False
+    return False
+
+
+def replace_unhealthy(vm: dict[str, Any], why: str) -> None:
+    """Terminate a MicroVM that stopped answering and drop it; the pool launches a new one."""
+    try:
+        MVM.terminate_microvm(microvmIdentifier=vm["sk"])
+    except (ClientError, BotoCoreError):
+        pass
+    log(event="unhealthy", vm=vm["sk"], why=why)
+    forget(vm, "unhealthy")
+
+
 def serve(method: str, path: str, body: bytes, caller: str) -> dict[str, Any]:
     started = time.time()
     for _ in range(3):
         try:
             vm, queued = choose()
         except Busy:
+            log(event="request", caller=caller, status=429, ms=round((time.time() - started) * 1000))
             return respond(429, {"error": "all decider instances are busy; retry shortly"}, {"retry-after": "5"})
         except NoCapacity as exc:
+            log(event="request", caller=caller, status=503, ms=round((time.time() - started) * 1000))
             return respond(503, {"error": str(exc)}, {"retry-after": "10"})
         lease = uuid.uuid4().hex
         if not add_lease(vm, lease, time.time()):
@@ -435,8 +471,21 @@ def serve(method: str, path: str, body: bytes, caller: str) -> dict[str, Any]:
         except Gone:
             forget(vm, "terminated")
             continue
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if healthy(vm):
+                raise
+            replace_unhealthy(vm, "request got no answer")
+            if time.time() - started < 30:
+                continue  # little time spent: retry on another or a new MicroVM
+            log(event="request", caller=caller, vm=vm["sk"], queued=queued, status=503,
+                ms=round((time.time() - started) * 1000))
+            return respond(503, {"error": "a decider instance stopped answering and is being replaced; retry shortly"},
+                           {"retry-after": "10"})
         finally:
             drop_leases(vm["sk"], [lease])
+        if status == 502 and not healthy(vm):
+            replace_unhealthy(vm, "request got 502")
+            continue
         log(event="request", caller=caller, vm=vm["sk"], queued=queued, status=status,
             ms=round((time.time() - started) * 1000))
         return {
@@ -459,6 +508,13 @@ def maintain() -> dict[str, Any]:
             continue
         drop_leases(vm["sk"], [k for k, exp in (vm.get("leases") or {}).items() if int(exp) <= now])
         live.append(vm)
+    for vm in list(live):
+        # Self-healing (M11): replace a recently used MicroVM that is RUNNING but does not answer.
+        if vm.get("pending") or now - int(vm["last_used"]) > PROBE_RECENT:
+            continue
+        if microvm_state(vm["sk"]) == "RUNNING" and not healthy(vm):
+            replace_unhealthy(vm, "health probe failed")
+            live.remove(vm)
     usable = [vm for vm in live if not retiring(vm, now)]
     launched = None
     if len(usable) < MIN_VMS and len(live) < MAX_VMS:
@@ -484,4 +540,5 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return serve(method, path, raw, caller)
     except Exception:
         log(event="error", caller=caller, trace=traceback.format_exc())
+        log(event="request", caller=caller, status=502)
         return respond(502, {"error": "the router could not reach a decider instance; retry shortly"})

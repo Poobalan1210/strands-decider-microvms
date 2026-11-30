@@ -8,6 +8,8 @@ Every change comes from a finding in the first Well-Architected review, and each
 | M18 (COST) | Cost per 1k decisions estimated on every load test | scripts/mvm.py | Printed by `mvm.py loadtest` |
 | H5 (REL09-BP01, REL09-BP03) | PITR plus DeletionPolicy and UpdateReplacePolicy Retain on the API key table | infra/router.yaml (PoolTable) | See below |
 | H3 (OPS06-BP01, REL06-BP03, REL11-BP01) | SNS topic plus 7 CloudWatch alarms | infra/router.yaml (alarms section) | See below |
+| M12 (REL01) | launch-failed alarm, which is part of H3 | infra/router.yaml | Filter test below |
+| M11 (REL07-BP02, REL11-BP02) | Self-healing: replace a MicroVM that is RUNNING but does not answer | router/router.py, router/tests | Caught a real outage; see below |
 
 ## H5: API key table backup (2026-11-30)
 
@@ -39,3 +41,39 @@ Every change comes from a finding in the first Well-Architected review, and each
 - **Notification test:** `SetAlarmState` forced `strands-decider-router-5xx` into ALARM. Its alarm history shows "Successfully executed action" on the SNS topic.
 - This was a forced test, not a real 5xx. On its next evaluation the alarm went back to OK, which sends the "healed" notification.
 - With no email subscribed yet, the message went to the topic but nobody received it. Add `--alert-email` to get emails.
+
+## A real outage, two hours after the H3 deploy (2026-11-30, times in UTC)
+
+The pool's only MicroVM, `microvm-85c592e8`, was RUNNING on image 4.0. `/info` answered with status `ready`, but the model API was dead: `/health` returned HTTP 502 in 3.6 s. This is the failure that review finding M11 predicted, and we had already seen it once during the bf16 load test.
+
+- **09:23 and 09:25:** two load-test requests failed.
+  - The first was a read timeout, which the router logged as `event=error`.
+  - The second was a 502 after 4.5 s.
+- **09:26:** the new alarms went to ALARM on their own:
+  - `strands-decider-router-5xx` at 09:26:16
+  - `strands-decider-router-exceptions` at 09:26:27
+  - Nobody was emailed, because no email is subscribed to the topic yet.
+- **09:28:** the M11 fix was deployed. It adds `healthy()`, which sends GET /health straight to the MicroVM, and `replace_unhealthy()`.
+- **09:29:20:** the next request hit the dead MicroVM and got a 502. The router probed /health, which failed.
+  - The router logged `event=unhealthy`, terminated the MicroVM, and launched `microvm-0a1dfaf5`.
+  - **The same request then returned 200 in 13.6 s.** Three more requests followed at about 1.1 s each.
+- `GetMicrovm` now shows the old MicroVM as TERMINATED and the new one as RUNNING.
+
+**Before:** a dead MicroVM stayed in the pool and every request failed until its 8-hour lifetime ended, or until someone terminated it by hand (as during the bf16 test). Nobody was told.
+**After:** the first request that meets a dead MicroVM replaces it and is still answered. maintain() also probes every MicroVM used in the last 6 minutes, every 5 minutes. Idle MicroVMs are not probed, so the probe never keeps them awake and billing.
+
+### Two gaps the outage showed in the H3 alarms, and their fixes
+1. When the router hit an exception, it returned 502 without a `request` log line, so only the exceptions alarm could see it.
+   - The handler now also logs `event=request status=502`.
+   - 429 and 503 answers are now logged too.
+2. The `-microvm-lost` filter now also counts `reason=unhealthy` replacements.
+
+### Tests
+`python -m unittest discover router/tests` runs 8 offline tests:
+- the health probe;
+- maintain() replaces a dead MicroVM, and leaves idle or suspended ones unprobed;
+- a quick 502 is retried on a new MicroVM;
+- a slow but healthy MicroVM is not replaced.
+
+### Root cause
+**Unverified.** The MicroVM log stream has no lines after the 07:36 launch, and `/info` showed resident memory down to 1.6 GB from a 4.5 GB peak. That fits weights that were paged out during suspend, but it is not proof. The fix handles the symptom whatever the cause.
