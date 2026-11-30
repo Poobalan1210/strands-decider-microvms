@@ -12,6 +12,18 @@ function LinkButton({ href, icon, children }: { href: string; icon: ReactNode; c
   return <a href={href} target="_blank" rel="noreferrer" className="btn-ghost">{icon}{children}<ExternalLink size={13} /></a>;
 }
 
+// The "after" side of a count: the number once review 2 has run, otherwise a clear pending label.
+function After({ value }: { value: number | null | undefined }) {
+  return (
+    <div>
+      {value == null
+        ? <div className="flex h-9 items-center"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500 dark:bg-ink-700 dark:text-slate-400">pending</span></div>
+        : <div className="text-3xl font-bold">{value}</div>}
+      <div className="text-[11px] uppercase tracking-wide muted">after</div>
+    </div>
+  );
+}
+
 function Arrow() {
   return <ArrowRight size={18} className="shrink-0 text-slate-300 dark:text-ink-600" />;
 }
@@ -59,7 +71,7 @@ export default function ReviewOverview() {
                 <div className="mt-3 flex items-center gap-3">
                   <div><div className="text-3xl font-bold">{b}</div><div className="text-[11px] uppercase tracking-wide muted">before</div></div>
                   <Arrow />
-                  <div><div className={cx("text-3xl font-bold", a == null && "text-slate-300 dark:text-ink-600")}>{a ?? "?"}</div><div className="text-[11px] uppercase tracking-wide muted">after</div></div>
+                  <After value={a} />
                 </div>
               </div>
             );
@@ -69,7 +81,7 @@ export default function ReviewOverview() {
             <div className="mt-3 flex items-center gap-3">
               <div><div className="text-3xl font-bold">{totalBefore}</div><div className="text-[11px] uppercase tracking-wide muted">before</div></div>
               <Arrow />
-              <div><div className={cx("text-3xl font-bold", totalAfter == null && "text-slate-300 dark:text-ink-600")}>{totalAfter ?? "?"}</div><div className="text-[11px] uppercase tracking-wide muted">after</div></div>
+              <After value={totalAfter} />
             </div>
           </div>
         </div>
@@ -123,7 +135,7 @@ export default function ReviewOverview() {
                 <span key={i} className={cx("h-2.5 flex-1 rounded-full",
                   i <= p.score ? "bg-slate-400 dark:bg-slate-500" : p.scoreAfter != null && i <= p.scoreAfter ? "bg-emerald-500" : "bg-slate-100 dark:bg-ink-700")} />
               ))}</div>
-              <span className="text-right font-mono text-sm">{p.score} <span className="muted">→</span> {p.scoreAfter ?? <span className="muted">?</span>}</span>
+              <span className="text-right font-mono text-sm">{p.score} <span className="muted">→</span> {p.scoreAfter ?? <span className="font-sans text-xs muted">pending</span>}</span>
             </div>
           ))}
         </div>

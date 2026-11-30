@@ -28,7 +28,8 @@ export default function ReviewFindings() {
         <Stat label="Best practices read" value={review.bpsRead} hint="6 pillars + Cloud Foundations" />
         <Stat label="Already in place" value={t.implemented} hint={`${t.partial} partly · ${t.notImplemented} not yet`} />
         <Stat label="Fixed" value={count("fixed")} hint={`${count("in-progress")} in progress · ${count("open")} open`} />
-        <Stat label="Overall maturity" value={`${review.maturity} → ${review.rerun.maturity ?? "?"}`} hint="out of 5, before → after" />
+        <Stat label="Overall maturity" value={review.rerun.maturity == null ? `${review.maturity} / 5` : `${review.maturity} → ${review.rerun.maturity}`}
+              hint={review.rerun.maturity == null ? "first review; re-run pending" : "out of 5, before → after"} />
       </div>
 
       <Card className="mt-6" title="Findings by severity" subtitle="Review 1 (review/before.md) vs review 2 after the fix (review/after.md).">
