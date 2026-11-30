@@ -16,3 +16,7 @@ review/video/*.mp4
 review/video/shots/
 review/video/audio/
 review/video/segments/
+review/video/voice-samples/
+review/video/poster.webp
+review/video/audio-story/
+review/video/*.m4a
