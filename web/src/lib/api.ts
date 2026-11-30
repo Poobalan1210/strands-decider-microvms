@@ -53,6 +53,15 @@ export const connection = {
   mark(state: Conn["state"], note: string) { conn = { ...conn, state, note }; emit(); },
 };
 
+// A public demo key for judges and visitors, baked in at build time from web/.env.local (never committed).
+// It is limited to 2 requests in flight and expires on 2026-12-19.
+export const DEMO = {
+  url: ((import.meta.env.VITE_DEMO_URL as string | undefined) ?? "").replace(/\/+$/, ""),
+  key: (import.meta.env.VITE_DEMO_KEY as string | undefined) ?? "",
+};
+export const hasDemo = () => Boolean(DEMO.url && DEMO.key);
+export const usingDemo = () => hasDemo() && conn.key === DEMO.key;
+
 export function useConnection() {
   return useSyncExternalStore(connection.subscribe, connection.get);
 }

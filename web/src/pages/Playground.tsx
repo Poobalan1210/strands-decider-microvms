@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Braces, LayoutGrid, Plus, RotateCcw, Send, Trash2 } from "lucide-react";
+import { Braces, LayoutGrid, Plus, RotateCcw, Send, Sparkles, Trash2 } from "lucide-react";
 import { Badge, Bar, Callout, Card, Empty, PageHeader, cx } from "../components/ui";
-import { ApiError, decide, type Answer, type DecideResponse, type Question } from "../lib/api";
+import { ApiError, DEMO, connection, decide, hasDemo, useConnection, usingDemo, type Answer, type DecideResponse, type Question } from "../lib/api";
 import { examples } from "../lib/data";
 import LoadTest from "./LoadTest";
 
@@ -89,7 +89,31 @@ export default function Playground() {
           <button key={k} onClick={() => setTab(k)} className={cx("rounded-lg px-4 py-1.5 text-sm font-medium", tab === k ? "bg-brand-600 text-white" : "muted hover:text-slate-900 dark:hover:text-white")}>{l}</button>
         ))}
       </div>
+      <DemoKey />
       {tab === "try" ? <Ask /> : <LoadTest />}
+    </div>
+  );
+}
+
+// One click to try the live endpoint without asking for a key (for judges and visitors).
+function DemoKey() {
+  const c = useConnection();
+  if (!hasDemo()) return null;
+  if (usingDemo()) {
+    return (
+      <div className="mb-6"><Callout tone="good" icon={<Sparkles size={16} />}>
+        Using the public demo key on the live endpoint. It allows 2 requests at a time and expires on 2026-12-19.
+        Press <b>Ask the model</b> below. The first answer after a quiet spell can take up to 25 s while a MicroVM wakes; then about 2 s.
+      </Callout></div>
+    );
+  }
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300/60 bg-amber-50 px-5 py-4 dark:border-amber-400/30 dark:bg-amber-400/10">
+      <Sparkles className="text-amber-500" size={20} />
+      <div className="flex-1 text-sm"><b>No key? Try the live model now.</b> <span className="muted">Uses a public demo key: 2 requests at a time, valid until 2026-12-19.</span></div>
+      <button className="btn bg-amber-400 text-ink-950 hover:bg-amber-300" onClick={() => connection.save(DEMO.url, DEMO.key)}>
+        Use the demo key{c.state !== "none" ? " instead of mine" : ""}
+      </button>
     </div>
   );
 }

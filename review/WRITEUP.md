@@ -4,11 +4,14 @@
 
 Code: https://github.com/Poobalan1210/strands-decider-microvms · Website: https://d3icqfxjp9q43w.cloudfront.net/ · Video (3 min): VIDEO_LINK
 
-> **TL;DR**
-> - **What:** Strands Decider models had no hosted model provider, so I built one: a shared endpoint on AWS Lambda MicroVMs that suspends when idle.
-> - **Finding:** the AWS Agent Toolkit Well-Architected Review skill (H4, PERF02-BP03) flagged that my 2B model ran in fp32, about 9 GB, on a 4 GB Lambda MicroVM baseline, although the Graviton CPU supports bf16.
-> - **Fix:** serve it in bf16. Measured over 3 load-test runs each, with answers unchanged: **p50 latency −52%, memory −54%, estimated cost per 1,000 decisions −68%**.
-> - **Twist:** in bf16 the weights stayed memory-mapped from disk, and the kernel dropped them whenever the MicroVM sat idle. I measured it, found the cause and fixed it; the review's self-healing advice kept users served meanwhile. A re-run of the skill: High findings **6 → 1**.
+> **Summary**
+> - **What I built.** Strands Decider models had no hosted model provider, so I built one: a shared endpoint on AWS Lambda MicroVMs that suspends when idle.
+> - **The recommendation.** The AWS Agent Toolkit Well-Architected Review skill rated **H4 (PERF02-BP03) High**: my 2B model ran in fp32, about 9 GB, on a 4 GB Lambda MicroVM baseline, although the Graviton CPU supports bf16.
+> - **Why I chose it.** It hit every user on every request: almost 8 s median latency and $0.63 per 1,000 decisions, on a service I want to keep free. And it could be measured with my own load test.
+> - **What I changed.** Serve the checkpoint's bf16 weights instead of the library's silent fp32 upcast, and teach the load test to estimate cost.
+> - **The result.** Over 3 load-test runs each, with answers unchanged: **p50 latency −52%, memory −54%, estimated cost per 1,000 decisions −68%**. A developer now gets an answer in under 4 s instead of almost 8.
+> - **The twist.** In bf16 the weights stayed memory-mapped from disk, and the kernel dropped them whenever the MicroVM sat idle. I measured it, found the cause and fixed it. A re-run of the skill: High findings **6 → 1**.
+> - **Try it.** On the website's Playground, press **Use the demo key**, then **Ask the model**. No sign-up needed: https://d3icqfxjp9q43w.cloudfront.net/#/playground
 
 *This entry is about one recommendation, H4: what the review found, the fix, the measured result, and what the fix uncovered. The rest of the review is summarised briefly at the end.*
 
@@ -138,6 +141,24 @@ Then I worked on review 2's own findings:
   - there is no CloudTrail trail;
   - there is no WAF.
 - They are in the report and on the website rather than hidden.
+
+## What the skill got right, and what it missed
+
+**Right.**
+- **It used evidence I had built myself.** My `/info` endpoint already reported bf16 support on the Graviton host. The skill connected that to the fp32 model and the 4 GB baseline, and quoted the anti-pattern that fit.
+- **It predicted an outage.** Finding M11, *"health judged by MicroVM state"*, read as theory until a MicroVM said RUNNING without answering, two hours after I added the alarms the same review asked for.
+- **It looked beyond the code.** The second run also read the AWS account, and found what I had never considered: an administrator without MFA, and the workload in the organization's management account. Practices it could not judge dropped from 29 to 8.
+
+**Missed.**
+- **It could not see runtime behaviour.** Nothing in the code says the bf16 weights stay memory-mapped, or that the kernel drops them while a MicroVM is idle. Only measuring idle gaps showed that. The review told me where to look; measuring told me when to keep looking.
+- **The finding counts are not like for like.** Review 2 judged more practices and the account itself, so some findings are new rather than regressions. I compare High findings and High-risk gaps (9 → 1 across the workload pillars), not the totals.
+
+## Check it yourself
+
+- **Try the live model:** the website Playground, then **Use the demo key**. The key allows 2 requests at a time and expires on 2026-12-19. The first answer after a quiet spell can take up to about 25 s while a MicroVM wakes; then about 2 s.
+- **Every number, with where it came from:** [`review/fixes.md`](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/fixes.md). Raw load tests: [`review/baseline.txt`](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/baseline.txt) (fp32) and [`review/after.txt`](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/after.txt) (bf16).
+- **Both reviews:** [`review/before.md`](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/before.md) and [`review/after.md`](https://github.com/Poobalan1210/strands-decider-microvms/blob/main/review/after.md), plus a ledger with one row per best practice.
+- **Run it yourself:** `python -m unittest discover router/tests` (22 tests, no AWS needed). To reproduce the load test on your own deployment, run `python scripts/mvm.py loadtest --clients 2 --requests 12`; it prints p50/p90 and cost per 1,000 decisions, and fails if a target is missed. The deploy steps are in the README.
 
 ## Who benefits
 
