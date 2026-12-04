@@ -2,5 +2,5 @@
 # on linux/arm64 (see README). torch is installed separately from the CPU wheel index.
 # Versions follow the upstream serving environment in docs/inference.md.
 transformers==5.17.0
-peft==0.21.0
+peft==0.22.0
 strands-decider @ https://github.com/strands-labs/strands-decider/archive/0ac22a97e584f3ccf87cc9b8cc5fdbad57cdf534.tar.gz
