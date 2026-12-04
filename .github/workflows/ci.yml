@@ -53,7 +53,7 @@ jobs:
       - name: Python security lint, High severity fails the build
         run: bandit -r router microvm scripts client -x '*/tests/*' --severity-level high
       - name: Secrets in the repository history
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
