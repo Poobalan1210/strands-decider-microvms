@@ -1,5 +1,5 @@
 # Tooling for scripts/mvm.py (runs on your machine, not in the MicroVM).
 # AWS CLI 2.23 predates Lambda MicroVMs, so the scripts use boto3 directly.
-boto3==1.44.12
+boto3==1.44.18
 # CA bundle for the HTTPS test calls (python.org macOS builds ship without one).
 certifi==2026.10.18  # PYSEC-2026-4320 fixed (pip-audit, review 2 M11)
